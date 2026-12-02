@@ -2,31 +2,16 @@
 # Fetch Assimp headers (raw from GitHub) + runtime (dll+lib).
 # Strategy:
 #  - If all required files exist -> do nothing.
-#  - Else try runtime ZIP (DLL usually inside Release/). If .lib missing in ZIP -> build from source ZIP and copy .lib (and dll if needed).
+#  - Else download source ZIP, build .lib + .dll for the active MSVC toolset, and copy both.
 
 option(RT_FETCH_ASSIMP "Download/build Assimp if missing" ON)
 
 set(ASSIMP_VERSION "6.0.4" CACHE STRING "Assimp version (e.g. 6.0.4)")
 
-# Auto arch detection (can be overridden)
-set(ASSIMP_ARCH "auto" CACHE STRING "Assimp runtime zip arch: auto|x64|x86")
-set_property(CACHE ASSIMP_ARCH PROPERTY STRINGS auto x64 x86)
-
-# Default runtime ZIP URLs (can be overridden)
-set(ASSIMP_ZIP_URL_X64
-  "https://github.com/assimp/assimp/releases/download/v${ASSIMP_VERSION}/windows-x64-v${ASSIMP_VERSION}.zip"
-  CACHE STRING "Assimp prebuilt Windows x64 zip URL"
-)
-set(ASSIMP_ZIP_URL_X86
-  "https://github.com/assimp/assimp/releases/download/v${ASSIMP_VERSION}/windows-x86-v${ASSIMP_VERSION}.zip"
-  CACHE STRING "Assimp prebuilt Windows x86 zip URL"
-)
-set(ASSIMP_ZIP_URL "" CACHE STRING "Override: explicit Assimp prebuilt zip URL (optional)")
-
-# Source ZIP (fallback to build .lib)
+# Source ZIP (used to build .lib + .dll)
 set(ASSIMP_SOURCE_ZIP_URL
   "https://github.com/assimp/assimp/archive/refs/tags/v${ASSIMP_VERSION}.zip"
-  CACHE STRING "Assimp source zip URL (fallback to build .lib)"
+  CACHE STRING "Assimp source zip URL (to build .lib/.dll)"
 )
 
 # Headers (raw) base URL
@@ -44,9 +29,16 @@ set(RT_ASSIMP_DLL_REL_DIR "${RT_DLLS_ROOT}/Release")
 set(RT_ASSIMP_DLL_DBG_DIR "${RT_DLLS_ROOT}/Debug")
 set(RT_ASSIMP_LIBS_DIR    "${RT_REPO_ROOT}/RayTracing/Libs")
 
-# Required runtime files (your naming)
-set(RT_ASSIMP_DLL_NAME "assimp-vc143-mt.dll")
-set(RT_ASSIMP_LIB_NAME "assimp-vc143-mt.lib")
+# Detect active MSVC toolset (e.g., 143 for VS 2022, 145 for VS 2026)
+if(MSVC_TOOLSET_VERSION)
+  set(_rt_assimp_vc_tag "vc${MSVC_TOOLSET_VERSION}")
+else()
+  set(_rt_assimp_vc_tag "vc143")
+endif()
+
+# DLL and LIB match active toolset
+set(RT_ASSIMP_DLL_NAME "assimp-${_rt_assimp_vc_tag}-mt.dll")
+set(RT_ASSIMP_LIB_NAME "assimp-${_rt_assimp_vc_tag}-mt.lib")
 
 # -------------------- Required header file list ------------------------------
 # Relative paths under: include/assimp/...
@@ -253,14 +245,13 @@ function(rt_assimp_file_nonempty out_ok path)
   set(${out_ok} FALSE PARENT_SCOPE)
   if(EXISTS "${path}")
     file(SIZE "${path}" _sz)
-    if(_sz GREATER 16) # >16 bajtów = prawie na pewno nie pusty placeholder
+    if(_sz GREATER 16)
       set(${out_ok} TRUE PARENT_SCOPE)
     endif()
   endif()
 endfunction()
 
 function(rt_assimp_pick_generated_header out_path build_dir leaf_name)
-  # 1) kanoniczne ścieżki (najczęstsze)
   set(_candidates
     "${build_dir}/include/assimp/${leaf_name}"
     "${build_dir}/include/${leaf_name}"
@@ -275,7 +266,6 @@ function(rt_assimp_pick_generated_header out_path build_dir leaf_name)
     endif()
   endforeach()
 
-  # 2) fallback: szukaj rekurencyjnie, ale wybierz NAJWIĘKSZY niepusty plik w ścieżce zawierającej "/assimp/"
   set(_best "")
   set(_best_sz -1)
 
@@ -300,7 +290,6 @@ function(rt_assimp_generate_generated_headers_from_source)
   set(_dst_cfg "${RT_ASSIMP_INCLUDE_DIR}/config.h")
   set(_dst_rev "${RT_ASSIMP_INCLUDE_DIR}/revision.h")
 
-  # Jeśli istnieją i są niepuste -> nic nie robimy
   rt_assimp_file_nonempty(_cfg_ok "${_dst_cfg}")
   rt_assimp_file_nonempty(_rev_ok "${_dst_rev}")
   if(_cfg_ok AND _rev_ok)
@@ -312,7 +301,6 @@ function(rt_assimp_generate_generated_headers_from_source)
     message(FATAL_ERROR "Assimp generated headers via upstream CMake are currently set up for Windows only.")
   endif()
 
-  # Download/extract assimp sources (tag zip)
   set(_sbase "${CMAKE_BINARY_DIR}/_deps/assimp_src_cfg")
   set(_szip  "${_sbase}/assimp-${ASSIMP_VERSION}-src.zip")
   set(_sextract "${_sbase}/src")
@@ -351,7 +339,6 @@ function(rt_assimp_generate_generated_headers_from_source)
   endif()
   message(STATUS "Assimp: detected source root for generated headers: ${_assimp_root}")
 
-  # Configure only (no build needed)
   set(_build "${_assimp_root}/_BuildConfigOnly")
   file(MAKE_DIRECTORY "${_build}")
 
@@ -379,7 +366,6 @@ function(rt_assimp_generate_generated_headers_from_source)
     )
   endif()
 
-  # Pick correct generated headers from build dir
   set(_gen_cfg "")
   set(_gen_rev "")
 
@@ -401,15 +387,12 @@ function(rt_assimp_generate_generated_headers_from_source)
   message(STATUS "Assimp: installing generated revision.h from: ${_gen_rev}")
   file(COPY_FILE "${_gen_rev}" "${_dst_rev}" ONLY_IF_DIFFERENT)
 
-  # Final sanity: must be non-empty
   rt_assimp_file_nonempty(_cfg_ok2 "${_dst_cfg}")
   rt_assimp_file_nonempty(_rev_ok2 "${_dst_rev}")
   if(NOT _cfg_ok2 OR NOT _rev_ok2)
     message(FATAL_ERROR "Assimp: generated config.h/revision.h are still empty after copy. Check picked paths above.")
   endif()
 endfunction()
-
-
 
 # -------------------- Runtime (dll+lib) -------------------------------------
 
@@ -423,7 +406,7 @@ function(rt_fetch_assimp_runtime_if_missing)
   set(_lib_marker     "${RT_ASSIMP_LIBS_DIR}/${RT_ASSIMP_LIB_NAME}")
 
   if(EXISTS "${_rel_dll_marker}" AND EXISTS "${_dbg_dll_marker}" AND EXISTS "${_lib_marker}")
-    message(STATUS "Assimp: runtime dll+lib already present. Skipping.")
+    message(STATUS "Assimp: runtime dll+lib (${_rt_assimp_vc_tag}) already present. Skipping.")
     return()
   endif()
 
@@ -441,41 +424,20 @@ function(rt_fetch_assimp_runtime_if_missing)
     set(_need_lib TRUE)
   endif()
 
-  # Pick runtime ZIP url
-  set(_zip_url "")
-  if(NOT ASSIMP_ZIP_URL STREQUAL "")
-    set(_zip_url "${ASSIMP_ZIP_URL}")
-  else()
-    set(_arch "${ASSIMP_ARCH}")
-    if(_arch STREQUAL "auto")
-      if(CMAKE_SIZEOF_VOID_P EQUAL 8)
-        set(_arch "x64")
-      else()
-        set(_arch "x86")
-      endif()
-    endif()
+  # Build from sources with the active VS toolset
+  message(STATUS "Assimp: building ${_rt_assimp_vc_tag} runtime from sources")
 
-    if(_arch STREQUAL "x64")
-      set(_zip_url "${ASSIMP_ZIP_URL_X64}")
-    elseif(_arch STREQUAL "x86")
-      set(_zip_url "${ASSIMP_ZIP_URL_X86}")
-    else()
-      message(FATAL_ERROR "Assimp: invalid ASSIMP_ARCH='${ASSIMP_ARCH}'. Use auto|x64|x86.")
-    endif()
-  endif()
+  set(_sbase "${CMAKE_BINARY_DIR}/_deps/assimp_src")
+  set(_szip  "${_sbase}/assimp-${ASSIMP_VERSION}-src.zip")
+  set(_sextract "${_sbase}/src")
 
-  # Runtime zip workspace
-  set(_base "${CMAKE_BINARY_DIR}/_deps/assimp")
-  set(_zip  "${_base}/assimp-${ASSIMP_VERSION}-runtime.zip")
-  set(_src  "${_base}/runtime_src")
+  file(MAKE_DIRECTORY "${_sbase}")
 
-  file(MAKE_DIRECTORY "${_base}")
-
-  if(NOT EXISTS "${_zip}")
-    message(STATUS "Assimp: downloading runtime zip: ${_zip_url}")
+  if(NOT EXISTS "${_szip}")
+    message(STATUS "Assimp: downloading source zip: ${ASSIMP_SOURCE_ZIP_URL}")
     file(DOWNLOAD
-      "${_zip_url}"
-      "${_zip}"
+      "${ASSIMP_SOURCE_ZIP_URL}"
+      "${_szip}"
       SHOW_PROGRESS
       STATUS _dl_status
       TLS_VERIFY ON
@@ -483,170 +445,87 @@ function(rt_fetch_assimp_runtime_if_missing)
     list(GET _dl_status 0 _dl_code)
     list(GET _dl_status 1 _dl_msg)
     if(NOT _dl_code EQUAL 0)
-      message(FATAL_ERROR "Assimp: runtime zip download failed (${_dl_code}): ${_dl_msg}")
+      message(FATAL_ERROR "Assimp: source zip download failed (${_dl_code}): ${_dl_msg}")
     endif()
   else()
-    message(STATUS "Assimp: runtime zip already downloaded: ${_zip}")
+    message(STATUS "Assimp: source zip already downloaded: ${_szip}")
   endif()
 
-  if(NOT IS_DIRECTORY "${_src}/Release")
-    message(STATUS "Assimp: extracting runtime zip -> ${_src}")
-    file(REMOVE_RECURSE "${_src}")
-    file(MAKE_DIRECTORY "${_src}")
-    file(ARCHIVE_EXTRACT INPUT "${_zip}" DESTINATION "${_src}")
+  if(NOT IS_DIRECTORY "${_sextract}/.ok")
+    message(STATUS "Assimp: extracting source zip -> ${_sextract}")
+    file(REMOVE_RECURSE "${_sextract}")
+    file(MAKE_DIRECTORY "${_sextract}")
+    file(ARCHIVE_EXTRACT INPUT "${_szip}" DESTINATION "${_sextract}")
+    file(MAKE_DIRECTORY "${_sextract}/.ok")
+  endif()
+
+  rt_assimp_detect_extracted_root(_assimp_root "${_sextract}")
+  if(_assimp_root STREQUAL "")
+    message(FATAL_ERROR "Assimp: could not find source root with CMakeLists.txt under: ${_sextract}")
+  endif()
+  message(STATUS "Assimp: detected source root: ${_assimp_root}")
+
+  set(_build "${_assimp_root}/_Build_${_rt_assimp_vc_tag}")
+  file(MAKE_DIRECTORY "${_build}")
+
+  set(_gen "${CMAKE_GENERATOR}")
+  set(_plat "${CMAKE_GENERATOR_PLATFORM}")
+
+  message(STATUS "Assimp: configuring source build -> ${_build} (toolset: ${_rt_assimp_vc_tag})")
+  if(_plat)
+    rt_run_checked(
+      "${CMAKE_COMMAND}" -S "${_assimp_root}" -B "${_build}"
+      -G "${_gen}" -A "${_plat}"
+      -DBUILD_SHARED_LIBS=ON
+      -DASSIMP_BUILD_TESTS=OFF
+      -DASSIMP_BUILD_ASSIMP_TOOLS=OFF
+      -DASSIMP_BUILD_SAMPLES=OFF
+      -DASSIMP_NO_EXPORT=ON
+    )
   else()
-    message(STATUS "Assimp: already extracted (found ${_src}/Release).")
+    rt_run_checked(
+      "${CMAKE_COMMAND}" -S "${_assimp_root}" -B "${_build}"
+      -G "${_gen}"
+      -DBUILD_SHARED_LIBS=ON
+      -DASSIMP_BUILD_TESTS=OFF
+      -DASSIMP_BUILD_ASSIMP_TOOLS=OFF
+      -DASSIMP_BUILD_SAMPLES=OFF
+      -DASSIMP_NO_EXPORT=ON
+    )
   endif()
 
-  set(_search_root "${_src}/Release")
-  if(NOT IS_DIRECTORY "${_search_root}")
-    message(FATAL_ERROR "Assimp: expected folder not found after extract: ${_search_root}")
+  message(STATUS "Assimp: building Release (${_rt_assimp_vc_tag})")
+  rt_run_checked("${CMAKE_COMMAND}" --build "${_build}" --config Release)
+
+  set(_lib_path "")
+  rt_assimp_find_single_file(_lib_path "${_build}" "${RT_ASSIMP_LIB_NAME}")
+  if(_lib_path STREQUAL "")
+    rt_assimp_find_single_file(_lib_path "${_build}" "assimp-vc*-mt.lib")
   endif()
 
   set(_dll_path "")
-  set(_lib_path "")
-
-  rt_assimp_find_single_file(_dll_path "${_search_root}" "${RT_ASSIMP_DLL_NAME}")
-  rt_assimp_find_single_file(_lib_path "${_search_root}" "${RT_ASSIMP_LIB_NAME}")
-
-  # Search fallbacks (try wildcards if exact names not found)
+  rt_assimp_find_single_file(_dll_path "${_build}" "${RT_ASSIMP_DLL_NAME}")
   if(_dll_path STREQUAL "")
-    rt_assimp_find_single_file(_dll_path "${_search_root}" "assimp-vc*-mt.dll")
-  endif()
-  if(_lib_path STREQUAL "")
-    rt_assimp_find_single_file(_lib_path "${_search_root}" "assimp-vc*-mt.lib")
+    rt_assimp_find_single_file(_dll_path "${_build}" "assimp-vc*-mt.dll")
   endif()
 
-  # DLL fallback search in whole extracted runtime zip
-  if((_need_rel_dll OR _need_dbg_dll) AND (_dll_path STREQUAL ""))
-    rt_assimp_find_single_file(_dll_path "${_src}" "${RT_ASSIMP_DLL_NAME}")
-    if(_dll_path STREQUAL "")
-       rt_assimp_find_single_file(_dll_path "${_src}" "assimp-vc*-mt.dll")
-    endif()
-  endif()
-
-  if((_need_rel_dll OR _need_dbg_dll) AND (_dll_path STREQUAL ""))
-    message(FATAL_ERROR "Assimp: could not find ${RT_ASSIMP_DLL_NAME} in extracted runtime zip: ${_src}")
-  endif()
-
-  # If .lib missing in runtime zip -> build from sources
-  if(_need_lib AND (_lib_path STREQUAL ""))
-    message(STATUS "Assimp: ${RT_ASSIMP_LIB_NAME} not present in runtime zip -> building from sources to obtain .lib")
-
-    set(_sbase "${CMAKE_BINARY_DIR}/_deps/assimp_src")
-    set(_szip  "${_sbase}/assimp-${ASSIMP_VERSION}-src.zip")
-    set(_sextract "${_sbase}/src")
-
-    file(MAKE_DIRECTORY "${_sbase}")
-
-    if(NOT EXISTS "${_szip}")
-      message(STATUS "Assimp: downloading source zip: ${ASSIMP_SOURCE_ZIP_URL}")
-      file(DOWNLOAD
-        "${ASSIMP_SOURCE_ZIP_URL}"
-        "${_szip}"
-        SHOW_PROGRESS
-        STATUS _dl_status
-        TLS_VERIFY ON
-      )
-      list(GET _dl_status 0 _dl_code)
-      list(GET _dl_status 1 _dl_msg)
-      if(NOT _dl_code EQUAL 0)
-        message(FATAL_ERROR "Assimp: source zip download failed (${_dl_code}): ${_dl_msg}")
-      endif()
-    else()
-      message(STATUS "Assimp: source zip already downloaded: ${_szip}")
-    endif()
-
-    if(NOT IS_DIRECTORY "${_sextract}/.ok")
-      message(STATUS "Assimp: extracting source zip -> ${_sextract}")
-      file(REMOVE_RECURSE "${_sextract}")
-      file(MAKE_DIRECTORY "${_sextract}")
-      file(ARCHIVE_EXTRACT INPUT "${_szip}" DESTINATION "${_sextract}")
-      file(MAKE_DIRECTORY "${_sextract}/.ok")
-    endif()
-
-    rt_assimp_detect_extracted_root(_assimp_root "${_sextract}")
-    if(_assimp_root STREQUAL "")
-      message(FATAL_ERROR "Assimp: could not find source root with CMakeLists.txt under: ${_sextract}")
-    endif()
-    message(STATUS "Assimp: detected source root: ${_assimp_root}")
-
-    set(_build "${_assimp_root}/_Build")
-    file(MAKE_DIRECTORY "${_build}")
-
-    set(_gen "${CMAKE_GENERATOR}")
-    set(_plat "${CMAKE_GENERATOR_PLATFORM}")
-
-    # Force v143 (VS 2022) to match prebuilt runtime DLLs if using a VS generator
-    set(_toolset "")
-    if(_gen MATCHES "Visual Studio")
-      set(_toolset "-T" "v143")
-    endif()
-
-    message(STATUS "Assimp: configuring source build -> ${_build} (forcing v143 toolset)")
-    if(_plat)
-      rt_run_checked(
-        "${CMAKE_COMMAND}" -S "${_assimp_root}" -B "${_build}"
-        -G "${_gen}" -A "${_plat}" ${_toolset}
-        -DBUILD_SHARED_LIBS=ON
-        -DASSIMP_BUILD_TESTS=OFF
-        -DASSIMP_BUILD_ASSIMP_TOOLS=OFF
-        -DASSIMP_BUILD_SAMPLES=OFF
-        -DASSIMP_NO_EXPORT=ON
-      )
-    else()
-      rt_run_checked(
-        "${CMAKE_COMMAND}" -S "${_assimp_root}" -B "${_build}"
-        -G "${_gen}" ${_toolset}
-        -DBUILD_SHARED_LIBS=ON
-        -DASSIMP_BUILD_TESTS=OFF
-        -DASSIMP_BUILD_ASSIMP_TOOLS=OFF
-        -DASSIMP_BUILD_SAMPLES=OFF
-        -DASSIMP_NO_EXPORT=ON
-      )
-    endif()
-
-    message(STATUS "Assimp: building Release (to get .lib)")
-    rt_run_checked("${CMAKE_COMMAND}" --build "${_build}" --config Release)
-
-    set(_lib_path2 "")
-    rt_assimp_find_single_file(_lib_path2 "${_build}" "${RT_ASSIMP_LIB_NAME}")
-    if(_lib_path2 STREQUAL "")
-      rt_assimp_find_single_file(_lib_path2 "${_build}" "assimp-vc*-mt.lib")
-    endif()
-    if(_lib_path2 STREQUAL "")
-      rt_assimp_find_single_file(_lib_path2 "${_assimp_root}" "${RT_ASSIMP_LIB_NAME}")
-    endif()
-    if(_lib_path2 STREQUAL "")
-      rt_assimp_find_single_file(_lib_path2 "${_assimp_root}" "assimp-vc*-mt.lib")
-    endif()
-
-    if(_lib_path2 STREQUAL "")
-      message(FATAL_ERROR
-        "Assimp: built from source but could not find ${RT_ASSIMP_LIB_NAME} nor any assimp-vc*-mt.lib.\n"
-        "Check build output in: ${_build}"
-      )
-    endif()
-
-    set(_lib_path "${_lib_path2}")
+  if(_lib_path STREQUAL "" OR _dll_path STREQUAL "")
+    message(FATAL_ERROR
+      "Assimp: built from source but could not find matching .lib/.dll.\n"
+      "Check build output in: ${_build}"
+    )
   endif()
 
   # Install/copy to repo
   if(_need_rel_dll)
     file(MAKE_DIRECTORY "${RT_ASSIMP_DLL_REL_DIR}")
-    message(STATUS "Assimp: installing Release DLL -> ${RT_ASSIMP_DLL_REL_DIR}")
-    # Copy with original name (required for the EXE to find it)
-    get_filename_component(_orig_dll_name "${_dll_path}" NAME)
-    file(COPY_FILE "${_dll_path}" "${RT_ASSIMP_DLL_REL_DIR}/${_orig_dll_name}" ONLY_IF_DIFFERENT)
-    # Also copy to generic name that matches RT_ASSIMP_DLL_NAME
+    message(STATUS "Assimp: installing Release DLL -> ${RT_ASSIMP_DLL_REL_DIR}/${RT_ASSIMP_DLL_NAME}")
     file(COPY_FILE "${_dll_path}" "${RT_ASSIMP_DLL_REL_DIR}/${RT_ASSIMP_DLL_NAME}" ONLY_IF_DIFFERENT)
   endif()
 
   if(_need_dbg_dll)
     file(MAKE_DIRECTORY "${RT_ASSIMP_DLL_DBG_DIR}")
-    message(STATUS "Assimp: installing Debug DLL -> ${RT_ASSIMP_DLL_DBG_DIR}")
-    get_filename_component(_orig_dll_name "${_dll_path}" NAME)
-    file(COPY_FILE "${_dll_path}" "${RT_ASSIMP_DLL_DBG_DIR}/${_orig_dll_name}" ONLY_IF_DIFFERENT)
+    message(STATUS "Assimp: installing Debug DLL -> ${RT_ASSIMP_DLL_DBG_DIR}/${RT_ASSIMP_DLL_NAME}")
     file(COPY_FILE "${_dll_path}" "${RT_ASSIMP_DLL_DBG_DIR}/${RT_ASSIMP_DLL_NAME}" ONLY_IF_DIFFERENT)
   endif()
 
@@ -656,7 +535,6 @@ function(rt_fetch_assimp_runtime_if_missing)
     endif()
     file(MAKE_DIRECTORY "${RT_ASSIMP_LIBS_DIR}")
     message(STATUS "Assimp: installing LIB -> ${RT_ASSIMP_LIBS_DIR}/${RT_ASSIMP_LIB_NAME}")
-    # Always copy to the name expected by vcxproj (RT_ASSIMP_LIB_NAME)
     file(COPY_FILE "${_lib_path}" "${RT_ASSIMP_LIBS_DIR}/${RT_ASSIMP_LIB_NAME}" ONLY_IF_DIFFERENT)
   endif()
 
@@ -670,7 +548,7 @@ function(rt_fetch_assimp_runtime_if_missing)
     message(FATAL_ERROR "Assimp: missing after install: ${RT_ASSIMP_LIBS_DIR}/${RT_ASSIMP_LIB_NAME}")
   endif()
 
-  message(STATUS "Assimp: runtime done.")
+  message(STATUS "Assimp: runtime done (${_rt_assimp_vc_tag}).")
 endfunction()
 
 # -------------------- Entry --------------------------------------------------
@@ -683,12 +561,11 @@ function(rt_fetch_assimp_if_missing)
 
   rt_assimp_all_files_exist(_have_headers "${RT_ASSIMP_INCLUDE_DIR}" ${RT_ASSIMP_HEADER_FILES})
 
-  # Check if we have the headers and the files expected by the vcxproj
   if(_have_headers AND
      EXISTS "${RT_ASSIMP_DLL_REL_DIR}/${RT_ASSIMP_DLL_NAME}" AND
      EXISTS "${RT_ASSIMP_DLL_DBG_DIR}/${RT_ASSIMP_DLL_NAME}" AND
      EXISTS "${RT_ASSIMP_LIBS_DIR}/${RT_ASSIMP_LIB_NAME}")
-    message(STATUS "Assimp: all headers + runtime already present. Skipping.")
+    message(STATUS "Assimp: all headers + runtime (${_rt_assimp_vc_tag}) already present. Skipping.")
     return()
   endif()
 

@@ -1,0 +1,7 @@
+<Solution>
+  <Configurations>
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <Project Path="RayTracing/RayTracing.vcxproj" Id="33e0c404-4726-4fa8-a1bf-184f8f9c9203" />
+</Solution>
