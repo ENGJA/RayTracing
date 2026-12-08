@@ -135,6 +135,11 @@ public:
 	void TogglePerformanceOverlay() { mShowPerformanceOverlay = !mShowPerformanceOverlay; }
 
 	/**
+	 * @brief Sets the DPI scale factor for UI sizing.
+	 */
+	void SetDpiScale(float dpiScale) { mDpiScale = (dpiScale > 0.0f) ? dpiScale : 1.0f; }
+
+	/**
 	 * @brief Check if any UI window is open in scene mode (requiring cursor).
 	 */
 	bool IsAnyWindowOpen() const { return mShowSettingsWindow || mShowAboutWindow || mShowControlsWindow; }
@@ -234,11 +239,13 @@ private:
 	// Helper methods
 	bool OpenFileDialog(std::string& outPath);
 	bool OpenMultiFileDialog(std::vector<std::string>& outPaths);
+	float Scale(float value) const { return value * mDpiScale; }
 
 	// Dependencies
 	HWND mHwnd = nullptr;
 	CameraManager* mCameraManager = nullptr;
 	PerformanceMonitor* mPerformanceMonitor = nullptr;
+	float mDpiScale = 1.0f;
 
 	// UI state
 	bool mShowAboutWindow = false;

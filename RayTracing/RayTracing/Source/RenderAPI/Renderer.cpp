@@ -2618,19 +2618,27 @@ void Renderer::InitializeImGui(HWND hwnd)
 	ImGuiIO& io = ImGui::GetIO();
 	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 
+	// Query Windows DPI scale for the target window
+	float dpiScale = ImGui_ImplWin32_GetDpiScaleForHwnd(hwnd);
+	if (dpiScale <= 0.0f)
+		dpiScale = 1.0f;
+	mInitialDpiScale = dpiScale;
+	mDpiScale = dpiScale;
+
 	// Configure font rendering for better quality
 	ImFontConfig fontConfig;
 	fontConfig.OversampleH = 3;  // Horizontal oversampling for sharper text
 	fontConfig.OversampleV = 3;  // Vertical oversampling for sharper text
 	fontConfig.PixelSnapH = false;  // Better subpixel rendering
 
-	// Try to load Segoe UI font (Windows system font) for better quality
-	ImFont* font = io.Fonts->AddFontFromFileTTF("C:/Windows/Fonts/segoeui.ttf", 17.0f, &fontConfig);
+	// Try to load Segoe UI font (Windows system font) scaled to current DPI
+	ImFont* font = io.Fonts->AddFontFromFileTTF("C:/Windows/Fonts/segoeui.ttf", 17.0f * dpiScale, &fontConfig);
 
 	// If Segoe UI fails to load, fall back to default font with high quality settings
 	if (!font)
 	{
 		wcout << "Warning: Could not load Segoe UI font, using default ImGui font" << endl;
+		fontConfig.SizePixels = 13.0f * dpiScale;
 		io.Fonts->AddFontDefault(&fontConfig);
 	}
 
@@ -2650,6 +2658,7 @@ void Renderer::InitializeImGui(HWND hwnd)
 	style.WindowRounding = 6.0f;
 	style.FrameRounding = 4.0f;
 	style.GrabRounding = 4.0f;
+	style.ScaleAllSizes(dpiScale);
 
 	// Create descriptor heap for ImGui (1 descriptor for font texture)
 	mImGuiSrvHeap.Initialize(mDevice.Get(), D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1, true);
@@ -2724,6 +2733,18 @@ void Renderer::RenderImGui()
 
 	// Render ImGui draw data
 	ImGui_ImplDX12_RenderDrawData(ImGui::GetDrawData(), mCommandList.Get());
+}
+
+void Renderer::OnDpiChanged(float newDpiScale)
+{
+	if (!mImGuiContext || newDpiScale <= 0.0f || newDpiScale == mDpiScale)
+		return;
+
+	ImGui::SetCurrentContext(mImGuiContext);
+	ImGuiStyle& style = ImGui::GetStyle();
+	style.ScaleAllSizes(newDpiScale / mDpiScale);
+	style.FontScaleDpi = newDpiScale / mInitialDpiScale;
+	mDpiScale = newDpiScale;
 }
 
 bool Renderer::AddExtensionScenes(std::vector<std::unique_ptr<Model>> models)

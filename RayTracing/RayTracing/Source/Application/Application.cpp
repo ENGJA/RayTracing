@@ -93,6 +93,23 @@ static LRESULT CALLBACK WindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM l
 		}
 		break;
 	}
+	case WM_DPICHANGED:
+	{
+		if (app)
+		{
+			UINT dpi = HIWORD(wParam);
+			float newScale = static_cast<float>(dpi) / 96.0f;
+			RECT* const prcNewWindow = reinterpret_cast<RECT*>(lParam);
+			SetWindowPos(hwnd, nullptr,
+				prcNewWindow->left,
+				prcNewWindow->top,
+				prcNewWindow->right - prcNewWindow->left,
+				prcNewWindow->bottom - prcNewWindow->top,
+				SWP_NOZORDER | SWP_NOACTIVATE);
+			app->OnDpiChanged(newScale);
+		}
+		break;
+	}
 	case WM_LBUTTONDOWN:
 	{
 		// ImGui handles clicks when menu is open via WndProcHandler
@@ -224,6 +241,7 @@ void Application::OnCreate(HWND hwnd)
 
 	// Initialize UIManager with dependencies
 	mUIManager.Initialize(hwnd, &mCameraManager, &mPerformanceMonitor);
+	mUIManager.SetDpiScale(mRenderer.GetDpiScale());
 	
 	// Set UI callbacks
 	mUIManager.SetLoadSceneCallback([this](const std::string& path) {
@@ -363,6 +381,12 @@ void Application::OnResize(int width, int height)
 
 	// Update camera aspect ratio
 	mCameraManager.OnResize(static_cast<UINT>(width), static_cast<UINT>(height));
+}
+
+void Application::OnDpiChanged(float newDpiScale)
+{
+	mRenderer.OnDpiChanged(newDpiScale);
+	mUIManager.SetDpiScale(newDpiScale);
 }
 
 void Application::ToggleMenu()

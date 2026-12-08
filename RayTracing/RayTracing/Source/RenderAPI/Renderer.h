@@ -337,6 +337,8 @@ public:
 	ImGuiContext* mImGuiContext = nullptr;
 	DescriptorHeap mImGuiSrvHeap;
 	HWND mHwnd = nullptr;
+	float mInitialDpiScale = 1.0f;
+	float mDpiScale = 1.0f;
 
 	D3D12CommandQueue mCommandQueue; ///< Command queue and fence synchronization (destroyed last).
 
@@ -516,6 +518,17 @@ public:
 	 * @brief Renders ImGui draw data.
 	 */
 	void RenderImGui();
+
+	/**
+	 * @brief Updates ImGui scaling when window DPI changes.
+	 * @param newDpiScale New DPI scale factor (1.0f = 96 DPI).
+	 */
+	void OnDpiChanged(float newDpiScale);
+
+	/**
+	 * @brief Gets the current DPI scale factor for UI.
+	 */
+	float GetDpiScale() const { return mDpiScale; }
 
 	/**
 	 * @brief Get the DXGI adapter used by the renderer.
