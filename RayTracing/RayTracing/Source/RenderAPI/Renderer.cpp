@@ -342,6 +342,9 @@ void Renderer::Initialize(HWND hwnd, UINT width, UINT height)
 	DXGIDebug::GetInstance().Enable();
 #endif
 
+	// Streamline MUST be initialized BEFORE any DXGI/D3D12 APIs are invoked
+	InitializeStreamline();
+
 	DXGIFactory factory;
 	DXGIAdapter adapter = factory.GetAdapter();
 
@@ -359,6 +362,20 @@ void Renderer::Initialize(HWND hwnd, UINT width, UINT height)
 	mCommandQueue.Initialize(mDevice.Get());
 	mCommandList.Initialize(mDevice.Get());
 	mSwapChain.Initialize(factory.Get(), hwnd, mCommandQueue.Get(), mDevice.Get(), width, height);
+
+	// Register D3D device and upgrade swap chain to Streamline proxy so Present() triggers Streamline's garbage collection & frame tracking
+	if (mStreamlineInitialized)
+	{
+		if (SL_FAILED(res, slSetD3DDevice(mDevice.Get())))
+		{
+			std::cerr << "Failed to set D3D device for Streamline. Result was: " << static_cast<int>(res) << std::endl;
+			CleanupStreamline();
+		}
+		else if (SL_FAILED(res, slUpgradeInterface(reinterpret_cast<void**>(mSwapChain.GetAddressOf()))))
+		{
+			std::cerr << "Failed to upgrade swap chain for Streamline. Result was: " << static_cast<int>(res) << std::endl;
+		}
+	}
 
 	mWidth = width;
 	mHeight = height;
@@ -386,7 +403,6 @@ void Renderer::Initialize(HWND hwnd, UINT width, UINT height)
 	InitializeTonemapPipeline();
 	InitializeTonemapResources();
 
-	InitializeStreamline();
 	InitializeDLSSRR();
 
 	InitializeDepthBuffer();
@@ -448,56 +464,46 @@ void Renderer::Initialize(HWND hwnd, UINT width, UINT height)
 
 void Renderer::SetDLSSMode(sl::DLSSMode mode)
 {
-	//return;
 	if (mDLSSMode == mode)
 		return;
 
 	mCommandQueue.Flush();
 
-	if (mDLSSRREnabled)
-	{
-		slFreeResources(sl::kFeatureDLSS_RR, mSlViewport);
-		mDLSSRREnabled = false;
-	}
-
 	mDLSSMode = mode;
 	std::cout << "DLSS Mode changed to: " << static_cast<int>(mode) << endl;
 
-
 	if (mDLSSMode != sl::DLSSMode::eOff)
 	{
-		// If turning on (or switching quality), InitializeDLSSRR will:
-		// - Calculate the optimal mRenderWidth / mRenderHeight based on the mode
-		// - Set mDLSSRREnabled = true
-		// - Allocate specific DLSS resources
+		// Let sl.dlss_d handle active mode transitions natively via slDLSSDSetOptions
+		// without tearing down the viewport context via slFreeResources
 		InitializeDLSSRR();
 	}
 	else
 	{
+		if (mDLSSRREnabled)
+		{
+			sl::DLSSDOptions offOptions = {};
+			offOptions.mode = sl::DLSSMode::eOff;
+			slDLSSDSetOptions(mSlViewport, offOptions);
+
+			if (SL_FAILED(res, slFreeResources(sl::kFeatureDLSS_RR, mSlViewport)))
+			{
+				std::cerr << "Failed to free DLSS-RR resources. Result was: " << static_cast<int>(res) << std::endl;
+			}
+			mDLSSRREnabled = false;
+		}
+		mDLSSOutputTexture.Reset();
 		mRenderWidth = mWidth;
 		mRenderHeight = mHeight;
 	}
+	mResetDLSS = true;
 	InitializeDepthBuffer();
 	InitializeGBufferResources();
 	InitializeCompositeResources();
 	InitializeReflectionResources();
 	InitializeTonemapResources();
+	SetAllResourcesNames();
 	std::cout << "Render resolution updated to: " << mRenderWidth << "x" << mRenderHeight << endl;
-
-	// TODO: change after DLSS reinit fix
-	//OnResize(mWidth, mHeight);
-
-	//if (mDLSSRREnabled)
-	//{
-	//	// Re-initialize DLSS with new mode
-	//	slFreeResources(sl::kFeatureDLSS_RR, mSlViewport);
-	//	mDLSSRREnabled = false;
-	//}
-
-	//if (mDLSSMode != sl::DLSSMode::eOff)
-	//{
-	//	InitializeDLSSRR();
-	//}
 }
 
 Renderer::~Renderer()
@@ -507,17 +513,14 @@ Renderer::~Renderer()
 	// Wait for all GPU operations to complete before destroying resources
 	mCommandQueue.Flush();
 
-	CleanupStreamline();
-
 	// Shutdown ImGui first (it uses our descriptor heaps)
 	ShutdownImGui();
 
 	// Unload scene resources (meshes, textures, models)
 	UnloadScene();
 
-	// Clear all remaining GPU resources
-	// Pipeline states, command lists, etc. will be released by their destructors
-	// but we want to ensure everything is done in the right order
+	// Free DLSS-RR resources, release upgraded swap chain proxy, and shut down Streamline
+	CleanupStreamline();
 
 	wcout << L"Renderer cleanup complete" << endl;
 }
@@ -549,8 +552,7 @@ void Renderer::OnResize(UINT width, UINT height)
 	// =========================================================================
 	if (mDLSSRREnabled)
 	{
-		slFreeResources(sl::kFeatureDLSS_RR, mSlViewport);
-		mDLSSRREnabled = false;
+		// Let sl.dlss_d handle resolution changes natively via slDLSSDSetOptions
 		InitializeDLSSRR();
 	}
 	else
@@ -558,6 +560,7 @@ void Renderer::OnResize(UINT width, UINT height)
 		mRenderWidth = mWidth;
 		mRenderHeight = mHeight;
 	}
+	mResetDLSS = true;
 
 	// 4. Resize Depth Buffer & Update Descriptors
 	InitializeDepthBuffer();
@@ -569,6 +572,7 @@ void Renderer::OnResize(UINT width, UINT height)
 	InitializeReflectionResources();
 	// 8. Resize Tonemap Resources
 	InitializeTonemapResources();
+	SetAllResourcesNames();
 
 	// 9. Update Viewport and Scissor Rect
 	mViewport.Width = static_cast<FLOAT>(width);
@@ -926,7 +930,8 @@ void Renderer::SetAllResourcesNames()
 	mTonemapOutputTexture.Get()->SetName(L"Tonemap Output Texture");
 	//mOutDiffuseTex.Get()->SetName(L"Reflection Out Diffuse Texture");
 	//mOutSpecularTex.Get()->SetName(L"Reflection Out Specular Texture");
-	mDLSSOutputTexture.Get()->SetName(L"DLSS Output Texture");
+	if (mDLSSOutputTexture.Get())
+		mDLSSOutputTexture.Get()->SetName(L"DLSS Output Texture");
 	//	mTLAS.Get()->SetName(L"Top-Level Acceleration Structure");
 	//	mTLAS_Scratch.Get()->SetName(L"TLAS Scratch Buffer");
 	//	mInstanceDescBuffer.Get()->SetName(L"TLAS Instance Descriptions");
@@ -938,10 +943,6 @@ void Renderer::SetAllResourcesNames()
 
 void Renderer::RenderHybrid(const Camera& camera, size_t cbOffset)
 {
-
-
-	// Wait for GPU to finish with the current back buffer
-	mCommandQueue.WaitForFenceInFrame(mSwapChain.GetCurrentBackBufferIndex());
 	// Open command list
 	mCommandList.ResetCommandList(mSwapChain.GetCurrentBackBufferIndex());
 
@@ -1027,9 +1028,8 @@ void Renderer::RenderHybrid(const Camera& camera, size_t cbOffset)
 			CD3DX12_RESOURCE_BARRIER::Transition(mGBufferVelocity.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
 			CD3DX12_RESOURCE_BARRIER::Transition(mGBufferEmission.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
 			CD3DX12_RESOURCE_BARRIER::Transition(mCompositeOutputTexture.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
-
-			//CD3DX12_RESOURCE_BARRIER::Transition(mOutDiffuseTex.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
-			//CD3DX12_RESOURCE_BARRIER::Transition(mOutSpecularTex.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)
+			CD3DX12_RESOURCE_BARRIER::Transition(mOutAlbedoTex.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
+			CD3DX12_RESOURCE_BARRIER::Transition(mOutAlbedoSpecularTex.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
 		};
 		mCommandList.Get()->ResourceBarrier(_countof(barriers), barriers);
 
@@ -1098,8 +1098,14 @@ void Renderer::RenderPhong(const Camera& camera)
 		size_t alignedSize = (sizeof(ConstantBufferData) + 255) & ~255; // Align to 256 bytes
 		cbOffset = alignedSize * currentBackBufferIndex;
 
-		void* pData;
-		mConstantBuffer.Get()->Map(0, nullptr, &pData);
+		void* pData = nullptr;
+		HRESULT mapHr = mConstantBuffer.Get()->Map(0, nullptr, &pData);
+		if (FAILED(mapHr) || !pData)
+		{
+			std::cerr << "Failed to map constant buffer in RenderPhong. HR: 0x" << std::hex << mapHr
+				<< " DeviceRemovedReason: 0x" << mDevice.Get()->GetDeviceRemovedReason() << std::dec << std::endl;
+			return;
+		}
 		uint8_t* pByteData = reinterpret_cast<uint8_t*>(pData);
 		memcpy(pByteData + cbOffset, &mConstantBufferData, sizeof(ConstantBufferData));
 		mConstantBuffer.Get()->Unmap(0, nullptr);
@@ -1166,9 +1172,6 @@ void Renderer::RenderPhong(const Camera& camera)
 
 void Renderer::RenderFullRayTraced(const Camera& camera, size_t cbOffset)
 {
-
-	// Wait for GPU to finish with the current back buffer
-	mCommandQueue.WaitForFenceInFrame(mSwapChain.GetCurrentBackBufferIndex());
 	// Open command list
 	mCommandList.ResetCommandList(mSwapChain.GetCurrentBackBufferIndex());
 
@@ -1596,25 +1599,22 @@ void Renderer::InitializeStreamline()
 	sl::Preferences pref{};
 	pref.showConsole = false;
 	pref.logLevel = sl::LogLevel::eDefault;
-	//pref.logLevel = sl::LogLevel::eOff;
 	pref.pathsToPlugins = nullptr;	// Use default plugin path (next to executable)
 	pref.numPathsToPlugins = 0;
 	pref.applicationId = 231313132;
+	pref.logMessageCallback = [](sl::LogType type, const char* msg) {
+		if (type == sl::LogType::eError)
+			std::cerr << "[Streamline][Error] " << msg;
+	};
 
 	sl::Feature featuresToLoad[] = { sl::kFeatureDLSS_RR };
 	pref.featuresToLoad = featuresToLoad;
 	pref.numFeaturesToLoad = _countof(featuresToLoad);
-	pref.flags |= sl::PreferenceFlags::eUseFrameBasedResourceTagging;
+	pref.flags = sl::PreferenceFlags::eDisableCLStateTracking | sl::PreferenceFlags::eUseFrameBasedResourceTagging;
 
 	if (SL_FAILED(res, slInit(pref)))
 	{
 		std::cerr << "Failed to initialize Streamline. Result was: " << static_cast<int>(res) << std::endl;
-		return;
-	}
-
-	if (SL_FAILED(res, slSetD3DDevice(mDevice.Get())))
-	{
-		std::cerr << "Failed to set D3D device for Streamline. Result was: " << static_cast<int>(res) << std::endl;
 		return;
 	}
 
@@ -1665,21 +1665,33 @@ void Renderer::SetSunDirection(float x, float y, float z)
 
 void Renderer::InitializeDLSSRR()
 {
-	sl::DLSSDOptions options = {};
-	options.mode = mDLSSMode;
-	options.outputWidth = mWidth;
-	options.outputHeight = mHeight;
-	options.colorBuffersHDR = sl::Boolean::eTrue;
-	options.preExposure = 1.0f;
-	options.exposureScale = 1.0f;
-	//options.normalRoughnessMode = sl::DLSSDNormalRoughnessMode::ePacked;
-	options.normalRoughnessMode = sl::DLSSDNormalRoughnessMode::eUnpacked;
+	mDLSSRREnabled = false;
+
+	if (!mStreamlineInitialized || mDLSSMode == sl::DLSSMode::eOff)
+	{
+		mRenderWidth = mWidth;
+		mRenderHeight = mHeight;
+		return;
+	}
+
+	mDLSSD_Options = {};
+	mDLSSD_Options.mode = mDLSSMode;
+	mDLSSD_Options.outputWidth = mWidth;
+	mDLSSD_Options.outputHeight = mHeight;
+	mDLSSD_Options.colorBuffersHDR = sl::Boolean::eTrue;
+	mDLSSD_Options.preExposure = 1.0f;
+	mDLSSD_Options.exposureScale = 1.0f;
+	//mDLSSD_Options.normalRoughnessMode = sl::DLSSDNormalRoughnessMode::ePacked;
+	mDLSSD_Options.normalRoughnessMode = sl::DLSSDNormalRoughnessMode::eUnpacked;
 
 	sl::DLSSDOptimalSettings optimalSettings{};
 
-	if (SL_FAILED(res, slDLSSDGetOptimalSettings(options, optimalSettings)))
+	if (SL_FAILED(res, slDLSSDGetOptimalSettings(mDLSSD_Options, optimalSettings)) ||
+		optimalSettings.optimalRenderWidth == 0 || optimalSettings.optimalRenderHeight == 0)
 	{
 		std::cerr << "Failed to get DLSS optimal settings. Result was: " << static_cast<int>(res) << std::endl;
+		mRenderWidth = mWidth;
+		mRenderHeight = mHeight;
 		return;
 	}
 
@@ -1719,13 +1731,14 @@ void Renderer::InitializeDLSSRR()
 	//mSrvHandle_DlssOutput = mSrvHeap.Allocate();
 	CreateTextureView(mDLSSOutputTexture.Get(), DXGI_FORMAT_R16G16B16A16_FLOAT, mSrvHandle_DlssOutput.cpuHandle, 1);
 
-	if (SL_FAILED(res, slDLSSDSetOptions(mSlViewport, options)))
+	if (SL_FAILED(res, slDLSSDSetOptions(mSlViewport, mDLSSD_Options)))
 	{
 		std::cerr << "Failed to set DLSS options. Result was: " << static_cast<int>(res) << std::endl;
 		return;
 	}
 
 	mDLSSRREnabled = true;
+	mResetDLSS = true;
 	std::cout << "DLSS initialized successfully." << std::endl;
 }
 
@@ -1790,17 +1803,22 @@ void Renderer::EvaluateDLSSRR(const DirectX::XMMATRIX& view,
 	slConstants.mvecScale = sl::float2(1.0f / static_cast<float>(mRenderWidth), 1.0f / static_cast<float>(mRenderHeight));
 
 
+	// Extract actual camera basis vectors from invView (row-major DirectXMath)
+	DirectX::XMFLOAT4X4 invViewMat;
+	DirectX::XMStoreFloat4x4(&invViewMat, invView);
+
 	// Camera position and orientation
 	slConstants.cameraPos = sl::float3(cameraPos.x, cameraPos.y, cameraPos.z);
-	slConstants.cameraUp = sl::float3(0.0f, 1.0f, 0.0f);
-	slConstants.cameraRight = sl::float3(1.0f, 0.0f, 0.0f);
+	slConstants.cameraRight = sl::float3(invViewMat._11, invViewMat._12, invViewMat._13);
+	slConstants.cameraUp = sl::float3(invViewMat._21, invViewMat._22, invViewMat._23);
 	slConstants.cameraFwd = sl::float3(cameraForward.x, cameraForward.y, cameraForward.z);
 
 	// Depth settings
 	slConstants.depthInverted = sl::Boolean::eFalse;
 	slConstants.cameraMotionIncluded = sl::Boolean::eFalse;
 	slConstants.motionVectors3D = sl::Boolean::eFalse;
-	slConstants.reset = sl::Boolean::eFalse;
+	slConstants.reset = mResetDLSS ? sl::Boolean::eTrue : sl::Boolean::eFalse;
+	mResetDLSS = false;
 
 	// Camera near/far
 	slConstants.cameraNear = nearZ;
@@ -1836,17 +1854,17 @@ void Renderer::EvaluateDLSSRR(const DirectX::XMMATRIX& view,
 	sl::Extent renderExtent{ 0, 0, mRenderWidth, mRenderHeight };
 	sl::Extent outputExtent{ 0, 0, mWidth, mHeight };
 
-	// Tag resources
+	// Tag resources (valid until slEvaluateFeature finishes; barriers transition them immediately afterwards)
 	std::vector<sl::ResourceTag> tags = {
-		sl::ResourceTag(&depthResource, sl::kBufferTypeDepth, sl::eValidUntilPresent, &renderExtent),
-		sl::ResourceTag(&mvecResource, sl::kBufferTypeMotionVectors, sl::eValidUntilPresent, &renderExtent),
-		sl::ResourceTag(&albedoResource, sl::kBufferTypeAlbedo, sl::eValidUntilPresent, &renderExtent),
-		sl::ResourceTag(&normalResource, sl::kBufferTypeNormals, sl::eValidUntilPresent, &renderExtent),
-		sl::ResourceTag(&roughnessResource, sl::kBufferTypeRoughness, sl::eValidUntilPresent, &renderExtent),
-		sl::ResourceTag(&emissiveResource, sl::kBufferTypeEmissive, sl::eValidUntilPresent, &renderExtent),
-		sl::ResourceTag(&outputResource, sl::kBufferTypeScalingOutputColor, sl::eValidUntilPresent, &outputExtent),
-		sl::ResourceTag(&inputColorResource, sl::kBufferTypeScalingInputColor, sl::eValidUntilPresent, &renderExtent),
-		sl::ResourceTag(&albedoSpecularResource, sl::kBufferTypeSpecularAlbedo, sl::eValidUntilPresent, &renderExtent)
+		sl::ResourceTag(&depthResource, sl::kBufferTypeDepth, sl::eValidUntilEvaluate, &renderExtent),
+		sl::ResourceTag(&mvecResource, sl::kBufferTypeMotionVectors, sl::eValidUntilEvaluate, &renderExtent),
+		sl::ResourceTag(&albedoResource, sl::kBufferTypeAlbedo, sl::eValidUntilEvaluate, &renderExtent),
+		sl::ResourceTag(&normalResource, sl::kBufferTypeNormals, sl::eValidUntilEvaluate, &renderExtent),
+		sl::ResourceTag(&roughnessResource, sl::kBufferTypeRoughness, sl::eValidUntilEvaluate, &renderExtent),
+		sl::ResourceTag(&emissiveResource, sl::kBufferTypeEmissive, sl::eValidUntilEvaluate, &renderExtent),
+		sl::ResourceTag(&outputResource, sl::kBufferTypeScalingOutputColor, sl::eValidUntilEvaluate, &outputExtent),
+		sl::ResourceTag(&inputColorResource, sl::kBufferTypeScalingInputColor, sl::eValidUntilEvaluate, &renderExtent),
+		sl::ResourceTag(&albedoSpecularResource, sl::kBufferTypeSpecularAlbedo, sl::eValidUntilEvaluate, &renderExtent)
 	};
 
 	if (SL_FAILED(res, slSetTagForFrame(*frameToken, mSlViewport, tags.data(), static_cast<uint32_t>(tags.size()), reinterpret_cast<sl::CommandBuffer*>(mCommandList.Get()))))
@@ -1867,11 +1885,18 @@ void Renderer::CleanupStreamline()
 {
 	if (mDLSSRREnabled)
 	{
-		// Free DLSS-RR resources for our viewport
+		// Disable DLSS-RR and free resources for our viewport
+		sl::DLSSDOptions offOptions = {};
+		offOptions.mode = sl::DLSSMode::eOff;
+		slDLSSDSetOptions(mSlViewport, offOptions);
 		slFreeResources(sl::kFeatureDLSS_RR, mSlViewport);
 		mDLSSRREnabled = false;
 		std::cout << "DLSS-RR resources freed." << std::endl;
 	}
+
+	// Release upgraded swap chain proxy BEFORE slShutdown()
+	mSwapChain.Release();
+
 	if (mStreamlineInitialized)
 	{
 		slShutdown();
@@ -2390,11 +2415,20 @@ void Renderer::Update(const Camera& camera)
 				mConstantBufferData.farZ = camera.GetFarZ();
 
 				UINT currentBackBufferIndex = mSwapChain.GetCurrentBackBufferIndex();
+				mCommandQueue.WaitForFenceInFrame(currentBackBufferIndex);
 				size_t alignedSize = (sizeof(ConstantBufferData) + 255) & ~255; // Align to 256 bytes
 				cbOffset = alignedSize * currentBackBufferIndex;
 
-				void* pData;
-				mConstantBuffer.Get()->Map(0, nullptr, &pData);
+				void* pData = nullptr;
+				HRESULT mapHr = mConstantBuffer.Get()->Map(0, nullptr, &pData);
+				if (FAILED(mapHr) || !pData)
+				{
+					std::cerr << "Failed to map constant buffer in Update. HR: 0x" << std::hex << mapHr
+						<< " DeviceRemovedReason: 0x" << mDevice.Get()->GetDeviceRemovedReason() << std::dec << std::endl;
+					if (ImGui::GetIO().BackendRendererUserData != nullptr)
+						ImGui::EndFrame();
+					return;
+				}
 				uint8_t* pByteData = reinterpret_cast<uint8_t*>(pData);
 				memcpy(pByteData + cbOffset, &mConstantBufferData, sizeof(ConstantBufferData));
 				mConstantBuffer.Get()->Unmap(0, nullptr);
@@ -2418,8 +2452,6 @@ void Renderer::Update(const Camera& camera)
 					CD3DX12_RESOURCE_BARRIER::Transition(mGBufferMaterial.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
 					CD3DX12_RESOURCE_BARRIER::Transition(mGBufferEmission.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
 					CD3DX12_RESOURCE_BARRIER::Transition(mRTDepthTexture.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
-					CD3DX12_RESOURCE_BARRIER::Transition(mOutAlbedoTex.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
-					CD3DX12_RESOURCE_BARRIER::Transition(mOutAlbedoSpecularTex.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
 				};
 			}
 
@@ -2429,6 +2461,8 @@ void Renderer::Update(const Camera& camera)
 				{
 					CD3DX12_RESOURCE_BARRIER::Transition(mDLSSOutputTexture.Get(), D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_UNORDERED_ACCESS),
 					CD3DX12_RESOURCE_BARRIER::Transition(mCompositeOutputTexture.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
+					CD3DX12_RESOURCE_BARRIER::Transition(mOutAlbedoTex.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
+					CD3DX12_RESOURCE_BARRIER::Transition(mOutAlbedoSpecularTex.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
 				};
 				barriers.insert(barriers.end(), specificBarriers.begin(), specificBarriers.end());
 				mCommandList.Get()->ResourceBarrier(static_cast<UINT>(barriers.size()), barriers.data());
@@ -2440,12 +2474,11 @@ void Renderer::Update(const Camera& camera)
 
 				EvaluateDLSSRR(view, proj, invView, invProj, cameraPos, cameraFwd, nearZ, farZ, fovY, aspectRatio);
 
-				D3D12_RESOURCE_BARRIER restoreBarriers[]
+				std::vector<D3D12_RESOURCE_BARRIER> restoreBarriers
 				{
 					CD3DX12_RESOURCE_BARRIER::Transition(mOutAlbedoTex.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON),
 					CD3DX12_RESOURCE_BARRIER::Transition(mOutAlbedoSpecularTex.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON),
 					CD3DX12_RESOURCE_BARRIER::Transition(mCompositeOutputTexture.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON),
-					CD3DX12_RESOURCE_BARRIER::Transition(mGBufferAlbedo.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON),
 					CD3DX12_RESOURCE_BARRIER::Transition(depthResource, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON),
 					CD3DX12_RESOURCE_BARRIER::Transition(mGBufferVelocity.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON),
 					CD3DX12_RESOURCE_BARRIER::Transition(mGBufferNormal.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON),
@@ -2453,7 +2486,11 @@ void Renderer::Update(const Camera& camera)
 					CD3DX12_RESOURCE_BARRIER::Transition(mGBufferEmission.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON),
 					CD3DX12_RESOURCE_BARRIER::Transition(mDLSSOutputTexture.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
 				};
-				mCommandList.Get()->ResourceBarrier(_countof(restoreBarriers), restoreBarriers);
+				if (mCurrentRenderMode == RenderMode::Hybrid)
+				{
+					restoreBarriers.push_back(CD3DX12_RESOURCE_BARRIER::Transition(mGBufferAlbedo.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON));
+				}
+				mCommandList.Get()->ResourceBarrier(static_cast<UINT>(restoreBarriers.size()), restoreBarriers.data());
 
 
 				tonemapInputSrv = mSrvHandle_DlssOutput;
@@ -2464,7 +2501,9 @@ void Renderer::Update(const Camera& camera)
 
 				std::vector<D3D12_RESOURCE_BARRIER> restoreBarriers
 				{
-					CD3DX12_RESOURCE_BARRIER::Transition(mCompositeOutputTexture.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON),
+					CD3DX12_RESOURCE_BARRIER::Transition(mCompositeOutputTexture.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE),
+					CD3DX12_RESOURCE_BARRIER::Transition(mOutAlbedoTex.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON),
+					CD3DX12_RESOURCE_BARRIER::Transition(mOutAlbedoSpecularTex.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON),
 					CD3DX12_RESOURCE_BARRIER::Transition(mGBufferVelocity.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON),
 				};
 				if (mCurrentRenderMode == RenderMode::Hybrid)
@@ -2476,8 +2515,6 @@ void Renderer::Update(const Camera& camera)
 							CD3DX12_RESOURCE_BARRIER::Transition(mGBufferNormal.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON),
 							CD3DX12_RESOURCE_BARRIER::Transition(mGBufferMaterial.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON),
 							CD3DX12_RESOURCE_BARRIER::Transition(mGBufferEmission.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON),
-							CD3DX12_RESOURCE_BARRIER::Transition(mOutAlbedoTex.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON),
-							CD3DX12_RESOURCE_BARRIER::Transition(mOutAlbedoSpecularTex.Get(), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_COMMON),
 						});
 				}
 				else
@@ -2488,8 +2525,6 @@ void Renderer::Update(const Camera& camera)
 							CD3DX12_RESOURCE_BARRIER::Transition(mGBufferMaterial.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON),
 							CD3DX12_RESOURCE_BARRIER::Transition(mGBufferEmission.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON),
 							CD3DX12_RESOURCE_BARRIER::Transition(mRTDepthTexture.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON),
-							CD3DX12_RESOURCE_BARRIER::Transition(mOutAlbedoTex.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON),
-							CD3DX12_RESOURCE_BARRIER::Transition(mOutAlbedoSpecularTex.Get(), D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COMMON),
 						});
 				}
 

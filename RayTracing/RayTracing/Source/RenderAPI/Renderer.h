@@ -287,6 +287,7 @@ private:
 
 	bool mDLSSRREnabled = false;
 	bool mStreamlineInitialized = false;
+	bool mResetDLSS = true;
 
 	D3D12Resource mOutAlbedoSpecularTex; ///< Intermediate texture for Albedo + Specular input to DLSS.
 	DescriptorHandle mUavHandle_AlbedoSpecular;

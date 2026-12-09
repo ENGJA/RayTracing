@@ -46,6 +46,16 @@ public:
 	 * @param height New height.
 	 */
 	void Resize(UINT width, UINT height);
+
+	/**
+	 * @brief Releases the swap chain and its back buffers (e.g. before Streamline shutdown).
+	 */
+	void Release();
+
+	/**
+	 * @brief Returns address of internal swap chain pointer (for Streamline interface upgrade).
+	 */
+	IDXGISwapChain4** GetAddressOf() { return mSwapChain.GetAddressOf(); }
 	
 	/**
 	 * @brief Index of the current back buffer.
