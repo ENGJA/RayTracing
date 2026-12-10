@@ -1088,13 +1088,16 @@ void Renderer::RenderPhong(const Camera& camera)
 	auto viewProj = camera.GetViewProjection();
 	auto cameraPos = camera.GetPosition();
 
+	UINT currentBackBufferIndex = mSwapChain.GetCurrentBackBufferIndex();
 	size_t cbOffset;
 	{
 		mConstantBufferData.vpMatrix = viewProj;
 		mConstantBufferData.viewPos = cameraPos;
 		mConstantBufferData.frameCount = mFrameCount;
+		SortTransparentMeshes(cameraPos);
 
-		UINT currentBackBufferIndex = mSwapChain.GetCurrentBackBufferIndex();
+		mCommandQueue.WaitForFenceInFrame(currentBackBufferIndex);
+
 		size_t alignedSize = (sizeof(ConstantBufferData) + 255) & ~255; // Align to 256 bytes
 		cbOffset = alignedSize * currentBackBufferIndex;
 
@@ -1109,11 +1112,9 @@ void Renderer::RenderPhong(const Camera& camera)
 		uint8_t* pByteData = reinterpret_cast<uint8_t*>(pData);
 		memcpy(pByteData + cbOffset, &mConstantBufferData, sizeof(ConstantBufferData));
 		mConstantBuffer.Get()->Unmap(0, nullptr);
-		SortTransparentMeshes(cameraPos);
 	}
 
-	mCommandQueue.WaitForFenceInFrame(mSwapChain.GetCurrentBackBufferIndex());
-	mCommandList.ResetCommandList(mSwapChain.GetCurrentBackBufferIndex());
+	mCommandList.ResetCommandList(currentBackBufferIndex);
 
 	ID3D12DescriptorHeap* heaps[] = { mSrvHeap.Get() };
 	mCommandList.Get()->SetDescriptorHeaps(_countof(heaps), heaps);
@@ -2582,11 +2583,14 @@ void Renderer::Update(const Camera& camera)
 	ID3D12CommandList* commandLists[] = { mCommandList.Get() };
 	mCommandQueue.ExecuteCommandLists(1, commandLists);
 
+	// Capture the back buffer index that was just rendered BEFORE Present() flips it
+	UINT renderedFrameIndex = mSwapChain.GetCurrentBackBufferIndex();
+
 	// Present the frame
 	mSwapChain.Present();
 
-	// Signal and increment the fence value
-	mCommandQueue.SignalFenceInFrame(mSwapChain.GetCurrentBackBufferIndex());
+	// Signal fence for the frame slot that was just submitted
+	mCommandQueue.SignalFenceInFrame(renderedFrameIndex);
 
 	mPrevViewMatrix = camera.GetViewMatrix();
 	mPrevProjMatrix = camera.GetProjMatrix();
