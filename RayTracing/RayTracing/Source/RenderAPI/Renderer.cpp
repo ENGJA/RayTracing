@@ -798,124 +798,6 @@ void Renderer::InitializeDummyTextures()
 
 
 
-void Renderer::InitializeRayTracing()
-{
-	mCommandList.ResetCommandList(mSwapChain.GetCurrentBackBufferIndex());
-
-	// 1. Build BLAS for all mesh lists
-	mRayTracingBuilder.BuildAllBLAS(
-		mOpaqueSingleSidedMeshes,
-		mOpaqueDoubleSidedMeshes,
-		mMaskedSingleSidedMeshes,
-		mMaskedDoubleSidedMeshes,
-		mTransparentSingleSidedMeshes,
-		mTransparentDoubleSidedMeshes);
-
-	// 2. Allocate TLAS instance desc buffer
-	UINT totalMeshes = static_cast<UINT>(
-		mOpaqueSingleSidedMeshes.size() +
-		mOpaqueDoubleSidedMeshes.size() +
-		mMaskedSingleSidedMeshes.size() +
-		mMaskedDoubleSidedMeshes.size() +
-		mTransparentSingleSidedMeshes.size() +
-		mTransparentDoubleSidedMeshes.size());
-
-	UINT64 instanceDescSize = sizeof(D3D12_RAYTRACING_INSTANCE_DESC) * totalMeshes;
-	mInstanceDescBuffer.Initialize(
-		mDevice.Get(),
-		instanceDescSize,
-		D3D12_HEAP_TYPE_UPLOAD,
-		D3D12_RESOURCE_STATE_GENERIC_READ);
-
-	// 3. Build TLAS
-	mRayTracingBuilder.BuildTLAS(
-		mOpaqueSingleSidedMeshes,
-		mOpaqueDoubleSidedMeshes,
-		mMaskedSingleSidedMeshes,
-		mMaskedDoubleSidedMeshes,
-		mTransparentSingleSidedMeshes,
-		mTransparentDoubleSidedMeshes,
-		mTLAS,
-		mTLAS_Scratch,
-		mInstanceDescBuffer);
-
-	// 4. Execute command list
-	mCommandList.Get()->Close();
-	ID3D12CommandList* lists[] = { mCommandList.Get() };
-	mCommandQueue.ExecuteCommandLists(1, lists);
-	mCommandQueue.Flush();
-
-	// 5. Clear temporary BLAS resources
-	mRayTracingBuilder.ClearScratchResources();
-
-
-
-	// --- HYBRID RAY TRACING PIPELINE SETUP ---
-	// 1. mComputeRootSignature can be reused as global root signature
-
-	// 2. Local root signature
-	// 2. Build Local Root Signature 
-	CD3DX12_ROOT_PARAMETER1 localParams[4]{};
-
-	// Param 0: Index buffer (t0)
-	localParams[0].InitAsShaderResourceView(0, 1);
-
-	// Param 1: Vertex buffer (t1)
-	localParams[1].InitAsShaderResourceView(1, 1);
-
-	// Param 2: Texture table (t2)
-	CD3DX12_DESCRIPTOR_RANGE1 texRange{};
-	texRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 5, 2, 1); // t0-t4 space1
-	localParams[2].InitAsDescriptorTable(1, &texRange);
-
-	localParams[3].InitAsConstants(sizeof(MeshMaterialData) / 4, 0, 1);
-
-	CD3DX12_STATIC_SAMPLER_DESC sampler(0, D3D12_FILTER_ANISOTROPIC); // s0
-
-	CD3DX12_VERSIONED_ROOT_SIGNATURE_DESC localDesc{};
-	localDesc.Init_1_1(4, localParams, 1, &sampler, D3D12_ROOT_SIGNATURE_FLAG_LOCAL_ROOT_SIGNATURE);
-
-	D3D12RootSignature localRootSig;
-	localRootSig.Initialize(mDevice.Get(), localDesc);
-	{
-		//D3D12RootSignature globalRootSig;
-		mRtGlobalRootSignature.InitializeHybridRTGlobalRS(mDevice.Get());
-
-		HLSLShader libraryShader = mShaderCompiler.CompileFromFile(L"Source/Shaders/DeferredRT.hlsl", L"lib_6_5", {}, L"");
-
-
-		RTPipelineSettings reflSettings;
-		reflSettings.maxPayloadSize = sizeof(float) * 8; // Color + Depth
-		// 3. Initialize Pipeline
-		mReflectionsPipeline.Initialize(mDevice.Get(), &mRtGlobalRootSignature, &localRootSig, libraryShader.GetShaderBlob(), reflSettings);
-	}
-
-	{
-		// --- FULL RAY TRACING PIPELINE SETUP ---
-		mFullRTGlobalRootSignature.InitializeFullRTGlobalRS(mDevice.Get());
-
-		HLSLShader fullRtLibraryShader = mShaderCompiler.CompileFromFile(L"Source/Shaders/FullRT.hlsl", L"lib_6_5", {}, L"");
-		//HLSLShader fullRtLibraryShader = mShaderCompiler.LoadFromCso(L"../x64/Debug/FullRT.cso");
-
-		RTPipelineSettings fullRtSettings;
-		fullRtSettings.maxPayloadSize = sizeof(float) * 25;
-		fullRtSettings.maxRecursion = std::max(Config::cMaxReflectionDepth, Config::cMaxReflectionDepth);
-		mFullRTPipeline.Initialize(mDevice.Get(), &mFullRTGlobalRootSignature, &localRootSig, fullRtLibraryShader.GetShaderBlob(), fullRtSettings);
-	}
-	// 4. Build Shader Binding Table (SBT)
-	std::initializer_list<std::span<const MeshGpuData>> allMeshes =
-	{
-		mOpaqueSingleSidedMeshes,
-		mOpaqueDoubleSidedMeshes,
-		mMaskedSingleSidedMeshes,
-		mMaskedDoubleSidedMeshes,
-		mTransparentSingleSidedMeshes,
-		mTransparentDoubleSidedMeshes
-	};
-	mReflectionsPipeline.BuildSBT(mDevice.Get(), allMeshes);
-	mFullRTPipeline.BuildSBT(mDevice.Get(), allMeshes);
-}
-
 void Renderer::SetAllResourcesNames()
 {
 	mRTDepthTexture.Get()->SetName(L"RT Depth Texture");
@@ -2049,25 +1931,8 @@ void Renderer::BuildRayTracingAccelerationStructures()
 		mTransparentDoubleSidedMeshes,
 		mUnifiedBLAS);
 
-	//// 1. Build BLAS for all mesh lists
-	//mRayTracingBuilder.BuildAllBLAS(
-	//	mOpaqueSingleSidedMeshes,
-	//	mOpaqueDoubleSidedMeshes,
-	//	mMaskedSingleSidedMeshes,
-	//	mMaskedDoubleSidedMeshes,
-	//	mTransparentSingleSidedMeshes,
-	//	mTransparentDoubleSidedMeshes);
-
-	// 2. Allocate TLAS instance desc buffer
-	UINT totalMeshes = static_cast<UINT>(
-		mOpaqueSingleSidedMeshes.size() +
-		mOpaqueDoubleSidedMeshes.size() +
-		mMaskedSingleSidedMeshes.size() +
-		mMaskedDoubleSidedMeshes.size() +
-		mTransparentSingleSidedMeshes.size() +
-		mTransparentDoubleSidedMeshes.size());
-
-	UINT64 instanceDescSize = sizeof(D3D12_RAYTRACING_INSTANCE_DESC);// *totalMeshes;
+	// 2. Allocate TLAS instance desc buffer (single instance for unified BLAS)
+	const UINT instanceDescSize = static_cast<UINT>(sizeof(D3D12_RAYTRACING_INSTANCE_DESC));
 	mInstanceDescBuffer.Initialize(
 		mDevice.Get(),
 		instanceDescSize,
@@ -2076,22 +1941,9 @@ void Renderer::BuildRayTracingAccelerationStructures()
 
 	mRayTracingBuilder.BuildSingleGlobalTLAS(
 		mUnifiedBLAS,
-		GetTotalMeshCount(),
 		mTLAS,
 		mTLAS_Scratch,
-		mInstanceDescBuffer
-	);
-	// 3. Build TLAS
-	//mRayTracingBuilder.BuildTLAS(
-	//	mOpaqueSingleSidedMeshes,
-	//	mOpaqueDoubleSidedMeshes,
-	//	mMaskedSingleSidedMeshes,
-	//	mMaskedDoubleSidedMeshes,
-	//	mTransparentSingleSidedMeshes,
-	//	mTransparentDoubleSidedMeshes,
-	//	mTLAS,
-	//	mTLAS_Scratch,
-	//	mInstanceDescBuffer);
+		mInstanceDescBuffer);
 
 	// 4. Execute command list
 	mCommandList.Get()->Close();

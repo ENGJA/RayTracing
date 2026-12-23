@@ -6,93 +6,47 @@
 
 struct MeshGpuData;
 
-struct BlasBuildReq
-{
-    MeshGpuData* mesh;
-    D3D12_RAYTRACING_GEOMETRY_DESC geomDesc;
-    D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO info;
-};
-
+/**
+ * @brief Builds DXR bottom-level (BLAS) and top-level (TLAS) acceleration structures.
+ */
 class RayTracingBuilder
 {
 private:
-    ID3D12Device5* mDevice = nullptr;
-    ID3D12GraphicsCommandList4* mCmdList = nullptr; // Note: DXR requires CommandList4 or higher
-    D3D12CommandQueue* mQueue = nullptr;
+	ID3D12Device5* mDevice = nullptr;
+	ID3D12GraphicsCommandList4* mCmdList = nullptr;
+	D3D12CommandQueue* mQueue = nullptr;
 
-	std::vector<D3D12Resource> mTempResources; ///< Temporary scratch buffers to be cleared after TLAS build
+	std::vector<D3D12Resource> mTempResources; ///< Scratch buffers kept alive until GPU completes AS builds.
 
 public:
-    /**
-	* @brief Initializes the ray tracing builder with device and command list.
-	* @param pDevice D3D12 device with ray tracing support.
-	* @param pCmdList D3D12 graphics command list for recording build commands.
-	* @param pQueue D3D12 command queue for executing commands.
-    */
-    void Initialize(ID3D12Device5* pDevice, ID3D12GraphicsCommandList4* pCmdList, D3D12CommandQueue* pQueue);
-
-    
-    /**
-	* @brief Builds bottom-level acceleration structures (BLAS) for all meshes, categorized by material type.
-	* @param opaqueSingle list of opaque single-sided meshes.
-	* @param opaqueDouble list of opaque double-sided meshes.
-	* @param maskedSingle list of masked single-sided meshes.
-	* @param maskedDouble list of masked double-sided meshes.
-	* @param transparent list of transparent meshes.
-    */
-    void BuildAllBLAS(
-        std::vector<MeshGpuData>& opaqueSingle,
-        std::vector<MeshGpuData>& opaqueDouble,
-        std::vector<MeshGpuData>& maskedSingle,
-        std::vector<MeshGpuData>& maskedDouble,
-        std::vector<MeshGpuData>& transparentSignle,
-        std::vector<MeshGpuData>& transparentDouble);
-
+	/**
+	 * @brief Initializes the builder with DXR-capable device, command list, and command queue.
+	 */
+	void Initialize(ID3D12Device5* pDevice, ID3D12GraphicsCommandList4* pCmdList, D3D12CommandQueue* pQueue);
 
 	/**
-	* @brief Builds the top-level acceleration structure (TLAS) from categorized mesh lists.
-	* @param opaqueSingle list of opaque single-sided meshes.
-	* @param opaqueDouble list of opaque double-sided meshes.
-	* @param maskedSingle list of masked single-sided meshes.
-	* @param maskedDouble list of masked double-sided meshes.
-	* @param transparent list of transparent meshes.
-	* @param tlasResultBuffer Output buffer for the TLAS result.
-	* @param tlasScratchBuffer Scratch buffer for TLAS construction.
-	* @param instanceDescsBuffer Buffer containing instance descriptions for TLAS build.
-    */
-    void BuildTLAS(
-        const std::vector<MeshGpuData>& opaqueSingle, 
-        const std::vector<MeshGpuData>& opaqueDouble, 
-        const std::vector<MeshGpuData>& maskedSingle, 
-        const std::vector<MeshGpuData>& maskedDouble,
-        const std::vector<MeshGpuData>& transparentSingle,
-        const std::vector<MeshGpuData>& transparentDouble,
-        D3D12Resource& tlasResultBuffer, 
-        D3D12Resource& tlasScratchBuffer, 
-        D3D12Resource& instanceDescsBuffer);
+	 * @brief Builds a single unified BLAS containing all mesh geometries in SBT bucket order.
+	 */
+	void BuildSingleGlobalBLAS(
+		std::vector<MeshGpuData>& opaqueSingle,
+		std::vector<MeshGpuData>& opaqueDouble,
+		std::vector<MeshGpuData>& maskedSingle,
+		std::vector<MeshGpuData>& maskedDouble,
+		std::vector<MeshGpuData>& transparentSingle,
+		std::vector<MeshGpuData>& transparentDouble,
+		D3D12Resource& outBlasResult);
 
+	/**
+	 * @brief Builds a single-instance TLAS referencing the unified BLAS.
+	 */
+	void BuildSingleGlobalTLAS(
+		const D3D12Resource& unifiedBlas,
+		D3D12Resource& tlasResultBuffer,
+		D3D12Resource& tlasScratchBuffer,
+		D3D12Resource& instanceDescsBuffer);
 
-    void BuildSingleGlobalBLAS(
-        std::vector<MeshGpuData>& opaqueSingle,
-        std::vector<MeshGpuData>& opaqueDouble,
-        std::vector<MeshGpuData>& maskedSingle,
-        std::vector<MeshGpuData>& maskedDouble,
-        std::vector<MeshGpuData>& transparentSingle,
-        std::vector<MeshGpuData>& transparentDouble,
-        D3D12Resource& outBlasResult);
-
-
-    void BuildSingleGlobalTLAS(
-        const D3D12Resource& unifiedBlas,
-        UINT totalGeomCount,
-        D3D12Resource& tlasResultBuffer,
-        D3D12Resource& tlasScratchBuffer,
-        D3D12Resource& instanceDescsBuffer);
-
-    /**
-	* @brief Clears temporary scratch resources used during acceleration structure builds.
-    */
-    void ClearScratchResources() { mTempResources = {}; }
-
+	/**
+	 * @brief Releases temporary scratch buffers after GPU execution has finished.
+	 */
+	void ClearScratchResources() { mTempResources.clear(); }
 };
-

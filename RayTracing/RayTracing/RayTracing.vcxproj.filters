@@ -205,13 +205,13 @@
       <Filter>Pliki źródłowe\ResourceLoading</Filter>
     </ClCompile>
     <ClCompile Include="Source\RenderAPI\RT\RayTracingBuilder.cpp">
-      <Filter>Pliki źródłowe</Filter>
+      <Filter>Pliki źródłowe\RenderAPI\RT</Filter>
     </ClCompile>
     <ClCompile Include="Source\RenderAPI\Descriptors\DescriptorHeap.cpp">
       <Filter>Pliki źródłowe</Filter>
     </ClCompile>
     <ClCompile Include="Source\RenderAPI\RT\RayTracingPipeline.cpp">
-      <Filter>Pliki źródłowe</Filter>
+      <Filter>Pliki źródłowe\RenderAPI\RT</Filter>
     </ClCompile>
     <ClCompile Include="..\Includes\imgui\imgui.cpp">
       <Filter>Pliki źródłowe\Imgui</Filter>
@@ -351,13 +351,13 @@
       <Filter>Pliki nagłówkowe\ResourceLoading</Filter>
     </ClInclude>
     <ClInclude Include="Source\RenderAPI\RT\RayTracingBuilder.h">
-      <Filter>Pliki nagłówkowe</Filter>
+      <Filter>Pliki nagłówkowe\RenderAPI\RT</Filter>
     </ClInclude>
     <ClInclude Include="Source\RenderAPI\Descriptors\DescriptorHeap.h">
       <Filter>Pliki nagłówkowe</Filter>
     </ClInclude>
     <ClInclude Include="Source\RenderAPI\RT\RayTracingPipeline.h">
-      <Filter>Pliki nagłówkowe</Filter>
+      <Filter>Pliki nagłówkowe\RenderAPI\RT</Filter>
     </ClInclude>
     <ClInclude Include="Source\Utils\PerformanceMonitor.h">
       <Filter>Pliki nagłówkowe</Filter>

@@ -57,9 +57,6 @@ struct MeshGpuData
 
 	DirectX::XMFLOAT3 center; ///< Mesh bounding sphere center in model space.
 	float distanceToCamera = 0.0f; ///< Distance from mesh center to camera (for sorting).
-
-	D3D12Resource blasResult; ///< Bottom-level acceleration structure resource for ray tracing.
-	//UINT blasIndex;
 };
 
 struct DefaultTextures
@@ -419,11 +416,6 @@ public:
 	 * @brief Initializes default dummy textures (white, normal).
 	 */
 	void InitializeDummyTextures();
-
-	/**
-	 * @brief Initializes ray tracing acceleration structures.
-	 */
-	void InitializeRayTracing();
 
 	void SetAllResourcesNames();
 
