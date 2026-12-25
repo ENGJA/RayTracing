@@ -35,10 +35,10 @@ int main()
 		}
 	}
 
-	CoUninitialize();
 #ifdef _DEBUG
 	DXGIDebug::GetInstance().ReportLiveObjects();
 #endif
+	CoUninitialize();
 
 	return 0;
 }

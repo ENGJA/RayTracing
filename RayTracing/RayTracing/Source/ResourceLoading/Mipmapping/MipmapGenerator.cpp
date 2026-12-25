@@ -125,14 +125,14 @@ void MipmapGenerator::GenerateMipmaps(ID3D12Resource* textureResource, UINT widt
 		srcHeight = dstHeight;
 	}
 
-	// Transition entire resource to PIXEL_SHADER_RESOURCE state for sampling
+	// Transition entire resource so both raster pixel shaders and DXR/compute shaders can sample it
 	{
 		D3D12_RESOURCE_BARRIER b{};
 		b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
 		b.Transition.pResource = textureResource;
 		b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
 		b.Transition.StateBefore = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-		b.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+		b.Transition.StateAfter = D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE;
 		cmdList->ResourceBarrier(1, &b);
 	}
 

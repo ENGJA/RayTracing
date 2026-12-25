@@ -92,7 +92,7 @@ void RayTracingBuilder::BuildSingleGlobalBLAS(
 		mDevice,
 		scratchDesc,
 		D3D12_HEAP_TYPE_DEFAULT,
-		D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+		D3D12_RESOURCE_STATE_COMMON);
 
 	D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC buildDesc = {};
 	buildDesc.Inputs = inputs;

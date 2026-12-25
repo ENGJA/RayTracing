@@ -41,6 +41,14 @@ public:
 
 	ID3D12DescriptorHeap* Get() const { return mHeap.Get(); }
 
+	UINT GetAllocatedCount() const { return mAllocated; }
+
 	void Reset() { mAllocated = 0; }
+
+	void ResetTo(UINT allocatedCount)
+	{
+		assert(allocatedCount <= mAllocated && "Cannot reset to a value greater than the current allocated count.");
+		mAllocated = allocatedCount;
+	}
 };
 
