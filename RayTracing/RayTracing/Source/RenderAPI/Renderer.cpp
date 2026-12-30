@@ -204,14 +204,22 @@ bool Renderer::LoadSceneFromModel(std::unique_ptr<Model> model)
 
 bool Renderer::LoadMultipleScenes(std::vector<std::unique_ptr<Model>> models)
 {
-	const bool ok = mScene.LoadMultipleScenes(std::move(models), mReflectionsPipeline, mFullRTPipeline);
+	const bool ok = mScene.LoadMultipleScenes(std::move(models));
+	if (ok)
+	{
+		RebuildPipelineSBTs();
+	}
 	mDLSS.ResetHistory();
 	return ok;
 }
 
 bool Renderer::AddExtensionScenes(std::vector<std::unique_ptr<Model>> models)
 {
-	const bool ok = mScene.AddExtensionScenes(std::move(models), mReflectionsPipeline, mFullRTPipeline);
+	const bool ok = mScene.AddExtensionScenes(std::move(models));
+	if (ok)
+	{
+		RebuildPipelineSBTs();
+	}
 	mDLSS.ResetHistory();
 	return ok;
 }
@@ -321,7 +329,17 @@ void Renderer::InitializeRayTracingPipelines()
 		mFullRTPipeline.Initialize(mDevice.Get(), &mFullRTGlobalRootSignature, &localRootSig, fullRtLibraryShader.GetShaderBlob(), fullRtSettings);
 	}
 
-	mScene.RebuildPipelineSBTs(mReflectionsPipeline, mFullRTPipeline);
+	RebuildPipelineSBTs();
+}
+
+void Renderer::RebuildPipelineSBTs()
+{
+	if (!mCapabilities.supportsDXR || !mScene.IsLoaded())
+		return;
+
+	const auto meshBuckets = mScene.GetMeshBuckets();
+	mReflectionsPipeline.BuildSBT(mDevice.Get(), meshBuckets);
+	mFullRTPipeline.BuildSBT(mDevice.Get(), meshBuckets);
 }
 
 bool Renderer::UploadFrameConstants(UINT backBufferIndex, size_t& outCbOffset)

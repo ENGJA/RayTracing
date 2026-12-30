@@ -410,9 +410,7 @@ void GpuScene::SyncLightConstants(ConstantBufferData& cbData) const
 	cbData.numPointLights = mNumPointLights;
 }
 
-void GpuScene::BuildAccelerationStructuresAndSBTs(
-	RayTracingPipeline& reflectionsPipeline,
-	RayTracingPipeline& fullRtPipeline)
+void GpuScene::BuildAccelerationStructures()
 {
 	if (!mRayTracingSupported)
 		return;
@@ -447,19 +445,11 @@ void GpuScene::BuildAccelerationStructuresAndSBTs(
 	mCommandQueue->Flush();
 
 	mRayTracingBuilder.ClearScratchResources();
-
-	RebuildPipelineSBTs(reflectionsPipeline, fullRtPipeline);
 }
 
-void GpuScene::RebuildPipelineSBTs(
-	RayTracingPipeline& reflectionsPipeline,
-	RayTracingPipeline& fullRtPipeline) const
+std::array<std::span<const MeshGpuData>, 6> GpuScene::GetMeshBuckets() const
 {
-	if (!mRayTracingSupported || !mSceneLoaded)
-		return;
-
-	std::initializer_list<std::span<const MeshGpuData>> allMeshes =
-	{
+	return {
 		mOpaqueSingleSidedMeshes,
 		mOpaqueDoubleSidedMeshes,
 		mMaskedSingleSidedMeshes,
@@ -467,15 +457,9 @@ void GpuScene::RebuildPipelineSBTs(
 		mTransparentSingleSidedMeshes,
 		mTransparentDoubleSidedMeshes
 	};
-
-	reflectionsPipeline.BuildSBT(mDevice, allMeshes);
-	fullRtPipeline.BuildSBT(mDevice, allMeshes);
 }
 
-bool GpuScene::LoadMultipleScenes(
-	std::vector<std::unique_ptr<Model>> models,
-	RayTracingPipeline& reflectionsPipeline,
-	RayTracingPipeline& fullRtPipeline)
+bool GpuScene::LoadMultipleScenes(std::vector<std::unique_ptr<Model>> models)
 {
 	if (!mModels.empty() || mSceneLoaded)
 		Unload();
@@ -534,7 +518,7 @@ bool GpuScene::LoadMultipleScenes(
 	{
 		const auto rtStart = std::chrono::steady_clock::now();
 		mSceneLoaded = (GetTotalMeshCount() > 0);
-		BuildAccelerationStructuresAndSBTs(reflectionsPipeline, fullRtPipeline);
+		BuildAccelerationStructures();
 		const std::chrono::duration<double> rtElapsed = std::chrono::steady_clock::now() - rtStart;
 		wcout << L"Ray tracing structures built in " << rtElapsed.count() << L" seconds." << endl;
 	}
@@ -566,10 +550,7 @@ bool GpuScene::LoadMultipleScenes(
 	return false;
 }
 
-bool GpuScene::AddExtensionScenes(
-	std::vector<std::unique_ptr<Model>> models,
-	RayTracingPipeline& reflectionsPipeline,
-	RayTracingPipeline& fullRtPipeline)
+bool GpuScene::AddExtensionScenes(std::vector<std::unique_ptr<Model>> models)
 {
 	if (models.empty())
 	{
@@ -644,7 +625,7 @@ bool GpuScene::AddExtensionScenes(
 	try
 	{
 		const auto rtStart = std::chrono::steady_clock::now();
-		BuildAccelerationStructuresAndSBTs(reflectionsPipeline, fullRtPipeline);
+		BuildAccelerationStructures();
 		const std::chrono::duration<double> rtElapsed = std::chrono::steady_clock::now() - rtStart;
 		wcout << L"Ray tracing structures rebuilt in " << rtElapsed.count() << L" seconds." << endl;
 	}

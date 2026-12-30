@@ -59,7 +59,7 @@ public:
 	 * @brief Builds the Shader Binding Table mapping each mesh to its hit group, geometry buffers, and material data.
 	 * @param meshes Mesh buckets in SBT order (0-3: opaque/masked, 4: transparent single-sided/decals, 5: transparent double-sided).
 	 */
-	void BuildSBT(ID3D12Device5* pDevice, const std::initializer_list<std::span<const MeshGpuData>>& meshes);
+	void BuildSBT(ID3D12Device5* pDevice, std::span<const std::span<const MeshGpuData>> meshes);
 
 	/**
 	 * @brief Binds the ray tracing pipeline and dispatches rays for the given output dimensions.

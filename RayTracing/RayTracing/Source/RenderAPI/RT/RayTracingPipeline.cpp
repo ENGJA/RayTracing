@@ -1,6 +1,6 @@
 #include "pch.h"
 #include "helpers.h"
-#include "RenderAPI/Renderer.h"
+#include "RenderAPI/Scene/GpuScene.h"
 #include "RayTracingPipeline.h"
 
 namespace
@@ -88,7 +88,7 @@ void RayTracingPipeline::Initialize(
 	ASSERT_HR(hr, "Failed to create DXR Pipeline");
 }
 
-void RayTracingPipeline::BuildSBT(ID3D12Device5* pDevice, const std::initializer_list<std::span<const MeshGpuData>>& meshes)
+void RayTracingPipeline::BuildSBT(ID3D12Device5* pDevice, std::span<const std::span<const MeshGpuData>> meshes)
 {
 	size_t totalMeshes = 0;
 	for (const auto& meshSpan : meshes)

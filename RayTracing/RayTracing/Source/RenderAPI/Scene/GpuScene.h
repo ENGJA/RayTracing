@@ -6,11 +6,9 @@
 #include "RenderAPI/Descriptors/DescriptorHeap.h"
 #include "RenderAPI/HLSL/HLSLCompiler.h"
 #include "RenderAPI/RT/RayTracingBuilder.h"
-#include "RenderAPI/RT/RayTracingPipeline.h"
 #include "ResourceLoading/Model.h"
 #include "ResourceLoading/TextureLoader.h"
 #include "ResourceLoading/UploadHeap.h"
-#include <unordered_map>
 
 /**
  * @brief Tracks asynchronous CPU decoding and GPU upload state for a single texture file.
@@ -192,28 +190,18 @@ public:
 	void CaptureSrvHeapWatermark() { mSceneSrvHeapWatermark = mSrvHeap->GetAllocatedCount(); }
 
 	/**
-	 * @brief Replaces any currently loaded scene with @p models, uploads GPU resources, builds BLAS/TLAS/SBTs, and collects lights.
+	 * @brief Replaces any currently loaded scene with @p models, uploads GPU resources, builds BLAS/TLAS, and collects lights.
 	 * @param models CPU models loaded on a background thread.
-	 * @param reflectionsPipeline Hybrid RT pipeline whose SBT will be built.
-	 * @param fullRtPipeline Full RT pipeline whose SBT will be built.
 	 * @return true if at least one mesh was uploaded successfully; false otherwise.
 	 */
-	bool LoadMultipleScenes(
-		std::vector<std::unique_ptr<Model>> models,
-		RayTracingPipeline& reflectionsPipeline,
-		RayTracingPipeline& fullRtPipeline);
+	bool LoadMultipleScenes(std::vector<std::unique_ptr<Model>> models);
 
 	/**
-	 * @brief Appends additional extension @p models to the active scene without re-uploading existing meshes, then rebuilds BLAS/TLAS/SBTs.
+	 * @brief Appends additional extension @p models to the active scene without re-uploading existing meshes, then rebuilds BLAS/TLAS.
 	 * @param models Extension CPU models to append.
-	 * @param reflectionsPipeline Hybrid RT pipeline whose SBT will be rebuilt.
-	 * @param fullRtPipeline Full RT pipeline whose SBT will be rebuilt.
 	 * @return true if extension models were uploaded successfully; false if rolled back on error.
 	 */
-	bool AddExtensionScenes(
-		std::vector<std::unique_ptr<Model>> models,
-		RayTracingPipeline& reflectionsPipeline,
-		RayTracingPipeline& fullRtPipeline);
+	bool AddExtensionScenes(std::vector<std::unique_ptr<Model>> models);
 
 	/**
 	 * @brief Flushes the GPU, releases all scene meshes/textures/AS buffers, and rewinds the SRV heap to @ref mSceneSrvHeapWatermark.
@@ -221,22 +209,14 @@ public:
 	void Unload();
 
 	/**
-	 * @brief Builds the unified BLAS, single-instance TLAS, and Shader Binding Tables for both RT pipelines.
-	 * @param reflectionsPipeline Hybrid RT pipeline whose SBT will be built.
-	 * @param fullRtPipeline Full RT pipeline whose SBT will be built.
+	 * @brief Builds the unified BLAS and single-instance TLAS from the currently loaded mesh buckets.
 	 */
-	void BuildAccelerationStructuresAndSBTs(
-		RayTracingPipeline& reflectionsPipeline,
-		RayTracingPipeline& fullRtPipeline);
+	void BuildAccelerationStructures();
 
 	/**
-	 * @brief Rebuilds SBTs for both RT pipelines using the currently loaded mesh buckets (e.g. after shader hot-reload).
-	 * @param reflectionsPipeline Hybrid RT pipeline.
-	 * @param fullRtPipeline Full RT pipeline.
+	 * @brief Returns all 6 mesh buckets as read-only spans in SBT hit-group order.
 	 */
-	void RebuildPipelineSBTs(
-		RayTracingPipeline& reflectionsPipeline,
-		RayTracingPipeline& fullRtPipeline) const;
+	std::array<std::span<const MeshGpuData>, 6> GetMeshBuckets() const;
 
 	/**
 	 * @brief Sorts both single-sided and double-sided transparent mesh buckets back-to-front relative to @p cameraPos.

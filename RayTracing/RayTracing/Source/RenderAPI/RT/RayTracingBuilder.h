@@ -1,9 +1,7 @@
 #pragma once
-#include "RenderAPI/D3D12/D3D12Device.h"
-#include "RenderAPI/D3D12/Command/D3D12CommandQueue.h"
-#include "RenderAPI/D3D12/Command/D3D12CommandList.h"
 #include "RenderAPI/D3D12/D3D12Resource.h"
 
+class D3D12CommandQueue;
 struct MeshGpuData;
 
 /**

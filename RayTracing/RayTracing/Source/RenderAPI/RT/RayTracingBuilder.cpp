@@ -1,6 +1,6 @@
 #include "pch.h"
 #include "RayTracingBuilder.h"
-#include "RenderAPI/Renderer.h"
+#include "RenderAPI/Scene/GpuScene.h"
 
 namespace
 {

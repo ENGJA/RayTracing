@@ -121,6 +121,11 @@ private:
 	void InitializeRayTracingPipelines();
 
 	/**
+	 * @brief Rebuilds Shader Binding Tables for both DXR pipelines from the active scene's mesh buckets.
+	 */
+	void RebuildPipelineSBTs();
+
+	/**
 	 * @brief Syncs light constants, waits for the frame slot fence, and uploads @ref mConstantBufferData to the GPU ring buffer.
 	 * @param backBufferIndex Current swap chain back buffer index selecting the ring-buffer slice.
 	 * @param outCbOffset Receives the byte offset of the uploaded slice inside @ref mConstantBuffer.

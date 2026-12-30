@@ -4,6 +4,7 @@
 // standard library
 #include <iostream>
 #include <vector>
+#include <array>
 #include <unordered_map>
 #include <filesystem>
 #include <cmath>
