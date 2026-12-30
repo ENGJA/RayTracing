@@ -56,8 +56,6 @@ cbuffer CBData : register(b0)
     float nearZ;
     float farZ;
     float2 _pad0;
-    
-    Light lights[25];
 };
 
 cbuffer MaterialData : register(b1)

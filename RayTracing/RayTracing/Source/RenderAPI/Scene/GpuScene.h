@@ -225,7 +225,7 @@ public:
 	void SortTransparentMeshes(const DirectX::XMFLOAT3& cameraPos);
 
 	/**
-	 * @brief Copies light counts and up to @ref cMaxLights lights into the per-frame constant buffer struct.
+	 * @brief Writes active light counts (total lights and point lights) into the per-frame constant buffer struct.
 	 * @param cbData Destination CPU-side constant buffer structure.
 	 */
 	void SyncLightConstants(ConstantBufferData& cbData) const;

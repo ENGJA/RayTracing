@@ -79,7 +79,7 @@ void GpuScene::Initialize(
 		mRayTracingBuilder.Initialize(mDevice, mCommandList->Get(), mCommandQueue);
 	}
 
-	EnsureLightBufferCapacity(cMaxLights);
+	EnsureLightBufferCapacity(cInitialLightBufferCapacity);
 	InitializeDummyTextures();
 }
 
@@ -102,7 +102,7 @@ void GpuScene::InitializeDummyTextures()
 
 void GpuScene::EnsureLightBufferCapacity(size_t requiredLightCount)
 {
-	const size_t targetCapacity = std::max<size_t>(requiredLightCount, cMaxLights);
+	const size_t targetCapacity = std::max<size_t>(requiredLightCount, cInitialLightBufferCapacity);
 	if (targetCapacity <= mLightBufferCapacity && mGlobalLightBuffer.Get() != nullptr)
 		return;
 
@@ -396,16 +396,6 @@ void GpuScene::UploadLightsToGPU()
 
 void GpuScene::SyncLightConstants(ConstantBufferData& cbData) const
 {
-	const size_t cbLightCount = std::min<size_t>(mStaticLights.size(), cMaxLights);
-	if (cbLightCount > 0)
-	{
-		memcpy(cbData.lights, mStaticLights.data(), cbLightCount * sizeof(LightData));
-	}
-	for (size_t i = cbLightCount; i < cMaxLights; ++i)
-	{
-		cbData.lights[i] = LightData{};
-	}
-
 	cbData.numLights = static_cast<int>(mStaticLights.size());
 	cbData.numPointLights = mNumPointLights;
 }

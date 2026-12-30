@@ -114,7 +114,8 @@ void Model::loadModel(const string& path)
 	aiMatrix4x4 identity;
 
 	mLights.clear();
-	for (unsigned int li = 0; li < scene->mNumLights && mLights.size() < cMaxLights; ++li)
+	mLights.reserve(scene->mNumLights);
+	for (unsigned int li = 0; li < scene->mNumLights; ++li)
 	{
 		aiLight* aLight = scene->mLights[li];
 		LightData ld{};

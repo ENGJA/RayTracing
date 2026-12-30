@@ -13,7 +13,7 @@ void D3D12RootSignature::InitializeMeshRS(ID3D12Device* pDevice)
 	meshSrvRange.Init(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 5, 0, 0, D3D12_DESCRIPTOR_RANGE_FLAG_DATA_STATIC);
 
 	// --- 2. Define Parameters ---
-	CD3DX12_ROOT_PARAMETER1 meshParams[3];
+	CD3DX12_ROOT_PARAMETER1 meshParams[4]{};
 
 	// Parameter 0: CBV for Frame Data (b0)
 	meshParams[0].InitAsConstantBufferView(0, 0, D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC, D3D12_SHADER_VISIBILITY_ALL);
@@ -22,8 +22,10 @@ void D3D12RootSignature::InitializeMeshRS(ID3D12Device* pDevice)
 	meshParams[1].InitAsDescriptorTable(1, &meshSrvRange, D3D12_SHADER_VISIBILITY_PIXEL);
 
 	// Parameter 2: 32-bit Constants for Material Data (b1)
-	// Size = sizeof(MeshMaterialData) / 4. Assuming struct is 6 floats + pads.
 	meshParams[2].InitAsConstants(sizeof(MeshMaterialData) / 4, 1, 0, D3D12_SHADER_VISIBILITY_PIXEL);
+
+	// Parameter 3: Root SRV for Global Light Buffer (t5)
+	meshParams[3].InitAsShaderResourceView(5, 0, D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE, D3D12_SHADER_VISIBILITY_PIXEL);
 
 	// --- 3. Define Static Sampler (s0) ---
 	CD3DX12_STATIC_SAMPLER_DESC staticSampler(

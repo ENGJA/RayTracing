@@ -416,6 +416,7 @@ void Renderer::RenderPhong(const Camera& camera)
 	cmd->SetGraphicsRootSignature(mMeshRootSignature.Get());
 	cmd->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	cmd->SetGraphicsRootConstantBufferView(0, mConstantBuffer.Get()->GetGPUVirtualAddress() + cbOffset);
+	cmd->SetGraphicsRootShaderResourceView(3, mScene.GetLightBufferAddress());
 
 	cmd->SetPipelineState(mPipelineStatePhongOpaqueSingle.Get());
 	for (const auto& mesh : mScene.GetOpaqueSingleSided()) DrawMesh(mesh);
