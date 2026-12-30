@@ -280,16 +280,30 @@ void UIManager::RenderSettingsWindow()
 		const char* modes[] = { "Phong", "Ray Tracing", "Hybrid" };
 		int currentMode = mGetRenderMode();
 
+		if (!mSupportsDXR)
+		{
+			ImGui::BeginDisabled();
+		}
+
 		if (ImGui::Combo("Render Mode", &currentMode, modes, IM_ARRAYSIZE(modes)))
 		{
 			mSetRenderMode(currentMode);
+		}
+
+		if (!mSupportsDXR)
+		{
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			ImGui::TextDisabled("(DXR unsupported)");
 		}
 
 		// Tooltips describing the modes
 		if (ImGui::IsItemHovered())
 		{
 			ImGui::BeginTooltip();
-			if (currentMode == 0)
+			if (!mSupportsDXR)
+				ImGui::Text("Ray Tracing requires DXR Tier 1.1+ support on this GPU.");
+			else if (currentMode == 0)
 				ImGui::Text("Phong: Fast rasterization-based rendering with basic lighting.");
 			else if (currentMode == 1)
 				ImGui::Text("Ray Tracing: High-quality rendering using ray tracing techniques.");
@@ -302,6 +316,11 @@ void UIManager::RenderSettingsWindow()
 
 	// -------------------------------------------
 	ImGui::Text("Rendering Quality");
+
+	if (!mSupportsDXR)
+	{
+		ImGui::BeginDisabled();
+	}
 
 	// Shadows
 	if (mGetShadowsEnabled && mSetShadowsEnabled)
@@ -370,6 +389,11 @@ void UIManager::RenderSettingsWindow()
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("How many shadow rays to trace per pixel.\nHigher = Less Noise, Lower FPS.");
     }
+
+	if (!mSupportsDXR)
+	{
+		ImGui::EndDisabled();
+	}
 	// -------------------------------------------
 
 	ImGui::Text("Lighting");
@@ -438,11 +462,23 @@ void UIManager::RenderSettingsWindow()
 		}
 	}
 
+	if (!mSupportsDLSSRR)
+	{
+		ImGui::BeginDisabled();
+	}
+
 	if (ImGui::Combo("DLSS Mode", &uiModeIndex, dlssModes, IM_ARRAYSIZE(dlssModes)))
 	{
 		mCurrentDLSSMode = dlssModeValues[uiModeIndex];
 		if (mSetDLSSModeCallback)
 			mSetDLSSModeCallback(mCurrentDLSSMode);
+	}
+
+	if (!mSupportsDLSSRR)
+	{
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::TextDisabled("(DLSS-RR unsupported)");
 	}
 
 	ImGui::Spacing();

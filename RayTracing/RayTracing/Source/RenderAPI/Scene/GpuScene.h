@@ -94,7 +94,8 @@ private:
 	D3D12Resource mTLAS_Scratch;       ///< Scratch buffer used during TLAS construction.
 	D3D12Resource mInstanceDescBuffer; ///< Upload buffer storing the TLAS instance descriptor.
 
-	bool mSceneLoaded = false; ///< True when at least one mesh is uploaded and ready for rendering.
+	bool mSceneLoaded = false;		   ///< True when at least one mesh is uploaded and ready for rendering.
+	bool mRayTracingSupported = false; ///< True if DXR acceleration structures and SBTs should be built.
 
 	/**
 	 * @brief Creates and uploads the 1x1 fallback white and flat-normal textures.
@@ -174,6 +175,7 @@ public:
 	 * @param cmdQueue Command queue used to submit and synchronize upload/AS work.
 	 * @param uploadHeap Shared linear upload heap for staging geometry and textures.
 	 * @param shaderCompiler Compiler used to build the mipmap generation compute shader.
+	 * @param rayTracingSupported Whether DXR is supported on the active device (skips AS/SBT builds when false).
 	 */
 	void Initialize(
 		ID3D12Device5* device,
@@ -181,7 +183,8 @@ public:
 		D3D12CommandList& cmdList,
 		D3D12CommandQueue& cmdQueue,
 		UploadHeap& uploadHeap,
-		const HLSLCompiler& shaderCompiler);
+		const HLSLCompiler& shaderCompiler,
+		bool rayTracingSupported);
 
 	/**
 	 * @brief Records the current SRV heap allocation offset so Unload() can reclaim all per-scene material descriptors.

@@ -65,6 +65,29 @@ void StreamlineDLSS::InitializeStreamline()
 	std::cout << "Streamline initialized successfully." << std::endl;
 }
 
+bool StreamlineDLSS::CheckDLSSRRSupport(LUID adapterLuid)
+{
+	mSupported = false;
+	if (!mStreamlineInitialized)
+	{
+		mMode = sl::DLSSMode::eOff;
+		return false;
+	}
+
+	sl::AdapterInfo adapterInfo{};
+	adapterInfo.deviceLUID = reinterpret_cast<uint8_t*>(&adapterLuid);
+	adapterInfo.deviceLUIDSizeInBytes = sizeof(adapterLuid);
+
+	const sl::Result res = slIsFeatureSupported(sl::kFeatureDLSS_RR, adapterInfo);
+	mSupported = (res == sl::Result::eOk);
+	if (!mSupported)
+	{
+		mMode = sl::DLSSMode::eOff;
+		std::cout << "DLSS-RR is not supported on this GPU. Result: " << static_cast<int>(res) << std::endl;
+	}
+	return mSupported;
+}
+
 void StreamlineDLSS::BindDeviceAndSwapChain(ID3D12Device* device, DXGISwapChain& swapChain)
 {
 	if (!mStreamlineInitialized)
@@ -96,7 +119,7 @@ void StreamlineDLSS::ConfigureViewport(
 {
 	mEnabled = false;
 
-	if (!mStreamlineInitialized || mMode == sl::DLSSMode::eOff)
+	if (!mStreamlineInitialized || !mSupported || mMode == sl::DLSSMode::eOff)
 	{
 		outRenderWidth = outputWidth;
 		outRenderHeight = outputHeight;
@@ -167,6 +190,11 @@ bool StreamlineDLSS::SetMode(
 	UINT& outRenderWidth,
 	UINT& outRenderHeight)
 {
+	if (!mSupported && mode != sl::DLSSMode::eOff)
+	{
+		return false;
+	}
+
 	if (mMode == mode)
 	{
 		return false;

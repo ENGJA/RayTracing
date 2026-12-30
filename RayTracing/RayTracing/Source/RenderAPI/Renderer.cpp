@@ -40,6 +40,14 @@ void Renderer::Initialize(HWND hwnd, UINT width, UINT height)
 	mAdapter = adapter;
 
 	mDevice.Initialize(adapter.Get());
+	mCapabilities = mDevice.GetCapabilities();
+	mCapabilities.supportsDLSSRR = mDLSS.CheckDLSSRRSupport(desc.AdapterLuid);
+
+	std::cout << "GPU Capabilities: DXR=" << (mCapabilities.supportsDXR ? "Supported" : "Unsupported")
+		<< " (Tier " << static_cast<int>(mCapabilities.raytracingTier) << ")"
+		<< ", DLSS-RR=" << (mCapabilities.supportsDLSSRR ? "Supported" : "Unsupported")
+		<< std::endl;
+
 	mCommandQueue.Initialize(mDevice.Get());
 	mCommandList.Initialize(mDevice.Get());
 	mSwapChain.Initialize(factory.Get(), hwnd, mCommandQueue.Get(), mDevice.Get(), width, height);
@@ -68,10 +76,13 @@ void Renderer::Initialize(HWND hwnd, UINT width, UINT height)
 	mDLSS.UpdateJitter(mFrameCount, mRenderWidth, mRenderHeight);
 	mTargets.Resize(mDevice.Get(), mRenderWidth, mRenderHeight, mWidth, mHeight);
 
-	mScene.Initialize(mDevice.Get(), mSrvHeap, mCommandList, mCommandQueue, mUploadHeap, mShaderCompiler);
+	mScene.Initialize(mDevice.Get(), mSrvHeap, mCommandList, mCommandQueue, mUploadHeap, mShaderCompiler, mCapabilities.supportsDXR);
 	mScene.CaptureSrvHeapWatermark();
 
-	InitializeRayTracingPipelines();
+	if (mCapabilities.supportsDXR)
+	{
+		InitializeRayTracingPipelines();
+	}
 
 	mViewport = { 0.0f, 0.0f, static_cast<FLOAT>(mWidth), static_cast<FLOAT>(mHeight), 0.0f, 1.0f };
 	mScissorRect = { 0, 0, static_cast<LONG>(mWidth), static_cast<LONG>(mHeight) };
@@ -91,7 +102,10 @@ void Renderer::Initialize(HWND hwnd, UINT width, UINT height)
 		[this]()
 		{
 			InitializePipelineState();
-			InitializeRayTracingPipelines();
+			if (mCapabilities.supportsDXR)
+			{
+				InitializeRayTracingPipelines();
+			}
 		});
 	InputManager::Instance.RegisterKeyPressedCallback('H', [this]() { SetRenderMode(RenderMode::Hybrid); });
 	InputManager::Instance.RegisterKeyPressedCallback('P', [this]() { SetRenderMode(RenderMode::ForwardPhong); });
@@ -112,6 +126,11 @@ Renderer::~Renderer()
 
 void Renderer::SetRenderMode(RenderMode mode)
 {
+	if (!mCapabilities.supportsDXR)
+	{
+		mode = RenderMode::ForwardPhong;
+	}
+
 	if (mCurrentRenderMode != mode)
 	{
 		mCurrentRenderMode = mode;
@@ -121,6 +140,9 @@ void Renderer::SetRenderMode(RenderMode mode)
 
 void Renderer::SetDLSSMode(sl::DLSSMode mode)
 {
+	if (!mCapabilities.supportsDLSSRR)
+		return;
+
 	mCommandQueue.Flush();
 	if (!mDLSS.SetMode(mode, mDevice.Get(), mWidth, mHeight, mRenderWidth, mRenderHeight))
 	{

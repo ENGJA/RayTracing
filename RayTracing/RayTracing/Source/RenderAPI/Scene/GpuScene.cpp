@@ -61,18 +61,23 @@ void GpuScene::Initialize(
 	D3D12CommandList& cmdList,
 	D3D12CommandQueue& cmdQueue,
 	UploadHeap& uploadHeap,
-	const HLSLCompiler& shaderCompiler)
+	const HLSLCompiler& shaderCompiler,
+	bool rayTracingSupported)
 {
 	mDevice = device;
 	mSrvHeap = &srvHeap;
 	mCommandList = &cmdList;
 	mCommandQueue = &cmdQueue;
 	mUploadHeap = &uploadHeap;
+	mRayTracingSupported = rayTracingSupported;
 
 	HLSLShader mipmapShader = shaderCompiler.CompileFromFile(L"Source/Shaders/MipmapShader.hlsl", L"cs_6_0");
 	mTextureLoader.Initialize(mDevice, mSrvHeap, mCommandQueue, mCommandList, mUploadHeap, std::move(mipmapShader));
 
-	mRayTracingBuilder.Initialize(mDevice, mCommandList->Get(), mCommandQueue);
+	if (mRayTracingSupported)
+	{
+		mRayTracingBuilder.Initialize(mDevice, mCommandList->Get(), mCommandQueue);
+	}
 
 	EnsureLightBufferCapacity(cMaxLights);
 	InitializeDummyTextures();
@@ -409,6 +414,9 @@ void GpuScene::BuildAccelerationStructuresAndSBTs(
 	RayTracingPipeline& reflectionsPipeline,
 	RayTracingPipeline& fullRtPipeline)
 {
+	if (!mRayTracingSupported)
+		return;
+
 	mCommandList->ResetCommandList(0);
 
 	mRayTracingBuilder.BuildSingleGlobalBLAS(
@@ -447,7 +455,7 @@ void GpuScene::RebuildPipelineSBTs(
 	RayTracingPipeline& reflectionsPipeline,
 	RayTracingPipeline& fullRtPipeline) const
 {
-	if (!mSceneLoaded)
+	if (!mRayTracingSupported || !mSceneLoaded)
 		return;
 
 	std::initializer_list<std::span<const MeshGpuData>> allMeshes =

@@ -120,6 +120,15 @@ public:
 	void SetSetDLSSModeCallback(SetDLSSModeCallback callback) { mSetDLSSModeCallback = callback; }
 
 	/**
+	 * @brief Set hardware/driver feature support flags to disable unavailable UI options.
+	 */
+	void SetFeatureSupport(bool dxrSupported, bool dlssSupported)
+	{
+		mSupportsDXR = dxrSupported;
+		mSupportsDLSSRR = dlssSupported;
+	}
+
+	/**
 	 * @brief Set current DLSS mode index for UI display.
 	 */
 	void SetCurrentDLSSMode(int mode) { mCurrentDLSSMode = mode; }
@@ -300,4 +309,6 @@ private:
 	SetRenderModeCallback mSetRenderMode;
 
 	int mCurrentDLSSMode = 0;
+	bool mSupportsDXR = true;
+	bool mSupportsDLSSRR = true;
 };

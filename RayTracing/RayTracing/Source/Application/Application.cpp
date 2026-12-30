@@ -276,7 +276,9 @@ void Application::OnCreate(HWND hwnd)
 		mRenderer.SetDLSSMode(static_cast<sl::DLSSMode>(mode));
 	});
 
-	// Initialize UI with current DLSS mode
+	// Initialize UI with current DLSS mode and hardware feature support
+	const GpuCapabilities& caps = mRenderer.GetCapabilities();
+	mUIManager.SetFeatureSupport(caps.supportsDXR, caps.supportsDLSSRR);
 	mUIManager.SetCurrentDLSSMode(static_cast<int>(mRenderer.GetDLSSMode()));
 
 	mUIManager.SetShadowsCallbacks(

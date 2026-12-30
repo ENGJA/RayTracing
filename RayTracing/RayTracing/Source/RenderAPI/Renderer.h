@@ -36,6 +36,7 @@ class Renderer
 private:
 	// Core D3D12 objects (declared first so they are destroyed last)
 	D3D12Device mDevice;							///< Logical DXR-capable D3D12 device.
+	GpuCapabilities mCapabilities{};				///< Hardware and driver feature support flags.
 	Microsoft::WRL::ComPtr<IDXGIAdapter3> mAdapter; ///< Selected DXGI adapter (also exposed for VRAM monitoring).
 	D3D12CommandQueue mCommandQueue;				///< Direct command queue and per-frame fence synchronization.
 	DXGISwapChain mSwapChain;						///< Presentation swap chain and back buffers.
@@ -236,6 +237,9 @@ public:
 
 	/** @brief Returns the active DXGI adapter (used by PerformanceMonitor for VRAM queries). */
 	IDXGIAdapter3* GetAdapter() const { return mAdapter.Get(); }
+
+	/** @brief Returns queried GPU feature support flags (DXR, DLSS-RR). */
+	const GpuCapabilities& GetCapabilities() const { return mCapabilities; }
 
 	/**
 	 * @brief Changes the DLSS-RR quality mode and resizes internal render targets accordingly.

@@ -59,6 +59,7 @@ private:
 	DirectX::XMFLOAT2 mJitterPixels{ 0.0f, 0.0f };     ///< Sub-pixel Halton jitter in pixel units [-0.5, 0.5].
 
 	bool mStreamlineInitialized = false; ///< True if slInit() succeeded and Streamline is active.
+	bool mSupported = false;             ///< True if the active GPU adapter supports DLSS-RR.
 	bool mEnabled = false;               ///< True if DLSS-RR is configured and ready to evaluate.
 	bool mResetHistory = true;           ///< When true, discards temporal history on the next Evaluate() call.
 
@@ -68,6 +69,13 @@ public:
 	 * @note Must be called before any DXGI or D3D12 API calls.
 	 */
 	void InitializeStreamline();
+
+	/**
+	 * @brief Queries Streamline to verify whether DLSS-RR is supported on the given adapter.
+	 * @param adapterLuid LUID of the selected DXGI adapter.
+	 * @return true if DLSS-RR is supported on this adapter; false otherwise.
+	 */
+	bool CheckDLSSRRSupport(LUID adapterLuid);
 
 	/**
 	 * @brief Registers the D3D12 device with Streamline and upgrades the swap chain to a Streamline proxy.
@@ -147,6 +155,9 @@ public:
 	 * @param swapChain Swap chain wrapper to release before calling slShutdown().
 	 */
 	void Shutdown(DXGISwapChain& swapChain);
+
+	/** @brief Returns whether the active adapter supports DLSS-RR. */
+	bool IsSupported() const { return mSupported; }
 
 	/** @brief Returns whether DLSS-RR is currently enabled and ready for evaluation. */
 	bool IsEnabled() const { return mEnabled; }
