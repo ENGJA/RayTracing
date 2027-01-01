@@ -94,6 +94,30 @@
     <Filter Include="Pliki źródłowe\UI">
       <UniqueIdentifier>{77414f6c-e674-481d-9a05-a5329fe280f9}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Pliki nagłówkowe\RenderAPI\ImGui">
+      <UniqueIdentifier>{a1b2c3d4-1111-4000-8000-000000000001}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Pliki źródłowe\RenderAPI\ImGui">
+      <UniqueIdentifier>{a1b2c3d4-1111-4000-8000-000000000002}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Pliki nagłówkowe\RenderAPI\DLSS">
+      <UniqueIdentifier>{a1b2c3d4-2222-4000-8000-000000000003}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Pliki źródłowe\RenderAPI\DLSS">
+      <UniqueIdentifier>{a1b2c3d4-2222-4000-8000-000000000004}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Pliki nagłówkowe\RenderAPI\Targets">
+      <UniqueIdentifier>{a1b2c3d4-3333-4000-8000-000000000005}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Pliki źródłowe\RenderAPI\Targets">
+      <UniqueIdentifier>{a1b2c3d4-3333-4000-8000-000000000006}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Pliki nagłówkowe\RenderAPI\Scene">
+      <UniqueIdentifier>{a1b2c3d4-4444-4000-8000-000000000007}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Pliki źródłowe\RenderAPI\Scene">
+      <UniqueIdentifier>{a1b2c3d4-4444-4000-8000-000000000008}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Source\pch.cpp">
@@ -205,13 +229,13 @@
       <Filter>Pliki źródłowe\ResourceLoading</Filter>
     </ClCompile>
     <ClCompile Include="Source\RenderAPI\RT\RayTracingBuilder.cpp">
-      <Filter>Pliki źródłowe</Filter>
+      <Filter>Pliki źródłowe\RenderAPI\RT</Filter>
     </ClCompile>
     <ClCompile Include="Source\RenderAPI\Descriptors\DescriptorHeap.cpp">
       <Filter>Pliki źródłowe</Filter>
     </ClCompile>
     <ClCompile Include="Source\RenderAPI\RT\RayTracingPipeline.cpp">
-      <Filter>Pliki źródłowe</Filter>
+      <Filter>Pliki źródłowe\RenderAPI\RT</Filter>
     </ClCompile>
     <ClCompile Include="..\Includes\imgui\imgui.cpp">
       <Filter>Pliki źródłowe\Imgui</Filter>
@@ -236,6 +260,18 @@
     </ClCompile>
     <ClCompile Include="Source\Utils\PerformanceMonitor.cpp">
       <Filter>Pliki źródłowe</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\RenderAPI\ImGui\ImGuiLayer.cpp">
+      <Filter>Pliki źródłowe\RenderAPI\ImGui</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\RenderAPI\DLSS\StreamlineDLSS.cpp">
+      <Filter>Pliki źródłowe\RenderAPI\DLSS</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\RenderAPI\Targets\RenderTargets.cpp">
+      <Filter>Pliki źródłowe\RenderAPI\Targets</Filter>
+    </ClCompile>
+    <ClCompile Include="Source\RenderAPI\Scene\GpuScene.cpp">
+      <Filter>Pliki źródłowe\RenderAPI\Scene</Filter>
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
@@ -351,19 +387,31 @@
       <Filter>Pliki nagłówkowe\ResourceLoading</Filter>
     </ClInclude>
     <ClInclude Include="Source\RenderAPI\RT\RayTracingBuilder.h">
-      <Filter>Pliki nagłówkowe</Filter>
+      <Filter>Pliki nagłówkowe\RenderAPI\RT</Filter>
     </ClInclude>
     <ClInclude Include="Source\RenderAPI\Descriptors\DescriptorHeap.h">
       <Filter>Pliki nagłówkowe</Filter>
     </ClInclude>
     <ClInclude Include="Source\RenderAPI\RT\RayTracingPipeline.h">
-      <Filter>Pliki nagłówkowe</Filter>
+      <Filter>Pliki nagłówkowe\RenderAPI\RT</Filter>
     </ClInclude>
     <ClInclude Include="Source\Utils\PerformanceMonitor.h">
       <Filter>Pliki nagłówkowe</Filter>
     </ClInclude>
     <ClInclude Include="Source\UI\UIManager.h">
       <Filter>Pliki nagłówkowe\UI</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\RenderAPI\ImGui\ImGuiLayer.h">
+      <Filter>Pliki nagłówkowe\RenderAPI\ImGui</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\RenderAPI\DLSS\StreamlineDLSS.h">
+      <Filter>Pliki nagłówkowe\RenderAPI\DLSS</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\RenderAPI\Targets\RenderTargets.h">
+      <Filter>Pliki nagłówkowe\RenderAPI\Targets</Filter>
+    </ClInclude>
+    <ClInclude Include="Source\RenderAPI\Scene\GpuScene.h">
+      <Filter>Pliki nagłówkowe\RenderAPI\Scene</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>

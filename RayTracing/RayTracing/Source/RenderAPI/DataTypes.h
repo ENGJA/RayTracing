@@ -1,7 +1,7 @@
 #pragma once
 #include "pch.h"
 
-static constexpr int cMaxLights = 25;
+static constexpr int cInitialLightBufferCapacity = 32;
 
 struct LightData
 {
@@ -36,8 +36,6 @@ struct ConstantBufferData
 	float nearZ;
 	float farZ;
 	float _pad[2]; // Padding for 16-byte alignment
-
-	LightData lights[cMaxLights];
 };
 
 struct MeshMaterialData

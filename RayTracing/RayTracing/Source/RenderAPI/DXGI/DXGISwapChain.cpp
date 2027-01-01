@@ -105,6 +105,17 @@ void DXGISwapChain::Resize(UINT width, UINT height)
 	CreateBufferViews();
 }
 
+void DXGISwapChain::Release()
+{
+	for (UINT i = 0; i < Config::cBufferCount; ++i)
+	{
+		mBackBuffers[i].Reset();
+	}
+	mSwapChain.Reset();
+	mRtvHeap.Reset();
+	mDevice.Reset();
+}
+
 
 
 

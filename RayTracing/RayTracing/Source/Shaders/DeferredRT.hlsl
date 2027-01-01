@@ -42,8 +42,6 @@ cbuffer CBData : register(b0)
     float nearZ;
     float farZ;
     float2 _pad0;
-    
-    Light lights[25];
 };
 
 // --- LOCAL (Space 1 - From SBT) ---

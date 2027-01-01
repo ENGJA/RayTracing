@@ -120,6 +120,15 @@ public:
 	void SetSetDLSSModeCallback(SetDLSSModeCallback callback) { mSetDLSSModeCallback = callback; }
 
 	/**
+	 * @brief Set hardware/driver feature support flags to disable unavailable UI options.
+	 */
+	void SetFeatureSupport(bool dxrSupported, bool dlssSupported)
+	{
+		mSupportsDXR = dxrSupported;
+		mSupportsDLSSRR = dlssSupported;
+	}
+
+	/**
 	 * @brief Set current DLSS mode index for UI display.
 	 */
 	void SetCurrentDLSSMode(int mode) { mCurrentDLSSMode = mode; }
@@ -133,6 +142,11 @@ public:
 	 * @brief Toggle performance overlay visibility.
 	 */
 	void TogglePerformanceOverlay() { mShowPerformanceOverlay = !mShowPerformanceOverlay; }
+
+	/**
+	 * @brief Sets the DPI scale factor for UI sizing.
+	 */
+	void SetDpiScale(float dpiScale) { mDpiScale = (dpiScale > 0.0f) ? dpiScale : 1.0f; }
 
 	/**
 	 * @brief Check if any UI window is open in scene mode (requiring cursor).
@@ -234,11 +248,13 @@ private:
 	// Helper methods
 	bool OpenFileDialog(std::string& outPath);
 	bool OpenMultiFileDialog(std::vector<std::string>& outPaths);
+	float Scale(float value) const { return value * mDpiScale; }
 
 	// Dependencies
 	HWND mHwnd = nullptr;
 	CameraManager* mCameraManager = nullptr;
 	PerformanceMonitor* mPerformanceMonitor = nullptr;
+	float mDpiScale = 1.0f;
 
 	// UI state
 	bool mShowAboutWindow = false;
@@ -293,4 +309,6 @@ private:
 	SetRenderModeCallback mSetRenderMode;
 
 	int mCurrentDLSSMode = 0;
+	bool mSupportsDXR = true;
+	bool mSupportsDLSSRR = true;
 };

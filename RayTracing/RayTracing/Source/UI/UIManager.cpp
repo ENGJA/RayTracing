@@ -58,23 +58,23 @@ void UIManager::RenderLoadingMenu()
 {
 	ImVec2 displaySize = ImGui::GetIO().DisplaySize;
 	ImGui::SetNextWindowPos(ImVec2(displaySize.x * 0.5f, displaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-	ImGui::SetNextWindowSize(ImVec2(400, 230), ImGuiCond_Always);
+	ImGui::SetNextWindowSize(ImVec2(Scale(400), Scale(230)), ImGuiCond_Always);
 
 	ImGui::Begin("Welcome", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar);
 
 	// Title text
-	ImGui::SetCursorPos(ImVec2(15.0f, 10.0f));
+	ImGui::SetCursorPos(ImVec2(Scale(15.0f), Scale(10.0f)));
 	ImGui::Text("3D SCENE VIEWER");
 	
-	ImGui::SetCursorPos(ImVec2(15.0f, 30.0f));
+	ImGui::SetCursorPos(ImVec2(Scale(15.0f), Scale(30.0f)));
 	ImGui::Separator();
 	
 	// Fixed absolute positions
-	float x = 15.0f;
+	float x = Scale(15.0f);
 	
 	// Load Multiple Scenes button at Y = 50
-	ImGui::SetCursorPos(ImVec2(x, 50.0f));
-	if (ImGui::Button("Load Scene(s)...", ImVec2(370, 50)))
+	ImGui::SetCursorPos(ImVec2(x, Scale(50.0f)));
+	if (ImGui::Button("Load Scene(s)...", ImVec2(Scale(370), Scale(50))))
 	{
 		// Open scene selection window with empty list
 		mSelectedScenePaths.clear();
@@ -83,21 +83,21 @@ void UIManager::RenderLoadingMenu()
 	}
 	
 	// About and Controls buttons at Y = 110
-	ImGui::SetCursorPos(ImVec2(x, 110.0f));
-	if (ImGui::Button("About", ImVec2(180, 35)))
+	ImGui::SetCursorPos(ImVec2(x, Scale(110.0f)));
+	if (ImGui::Button("About", ImVec2(Scale(180), Scale(35))))
 	{
 		mShowAboutWindow = true;
 	}
 	
-	ImGui::SetCursorPos(ImVec2(x + 190.0f, 110.0f));
-	if (ImGui::Button("Controls", ImVec2(180, 35)))
+	ImGui::SetCursorPos(ImVec2(x + Scale(190.0f), Scale(110.0f)));
+	if (ImGui::Button("Controls", ImVec2(Scale(180), Scale(35))))
 	{
 		mShowControlsWindow = true;
 	}
 	
 	// Exit button at Y = 155
-	ImGui::SetCursorPos(ImVec2(x, 155.0f));
-	if (ImGui::Button("Exit", ImVec2(370, 50)))
+	ImGui::SetCursorPos(ImVec2(x, Scale(155.0f)));
+	if (ImGui::Button("Exit", ImVec2(Scale(370), Scale(50))))
 	{
 		if (mExitCallback)
 			mExitCallback();
@@ -110,25 +110,25 @@ void UIManager::RenderPauseMenu()
 {
 	ImVec2 displaySize = ImGui::GetIO().DisplaySize;
 	ImGui::SetNextWindowPos(ImVec2(displaySize.x * 0.5f, displaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-	ImGui::SetNextWindowSize(ImVec2(400, 510), ImGuiCond_Always);
+	ImGui::SetNextWindowSize(ImVec2(Scale(400), Scale(510)), ImGuiCond_Always);
 
 	ImGui::Begin("Menu", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar);
 
 	// Title text instead of titlebar
-	ImGui::SetCursorPos(ImVec2(15.0f, 10.0f));
+	ImGui::SetCursorPos(ImVec2(Scale(15.0f), Scale(10.0f)));
 	ImGui::Text("MENU - PAUSED");
 	
-	ImGui::SetCursorPos(ImVec2(15.0f, 30.0f));
+	ImGui::SetCursorPos(ImVec2(Scale(15.0f), Scale(30.0f)));
 	ImGui::Separator();
 	
 	// Absolute positioning from top of window content
-	float buttonX = 15.0f;
-	float buttonWidth = 370.0f;
-	float buttonHeight = 40.0f;
-	float gap = 10.0f;
+	float buttonX = Scale(15.0f);
+	float buttonWidth = Scale(370.0f);
+	float buttonHeight = Scale(40.0f);
+	float gap = Scale(10.0f);
 	
 	// Start at fixed Y position
-	float y = 50.0f;
+	float y = Scale(50.0f);
 	
 	// Button 1: Resume
 	ImGui::SetCursorPos(ImVec2(buttonX, y));
@@ -207,8 +207,8 @@ void UIManager::RenderPauseMenu()
 
 void UIManager::RenderSettingsWindow()
 {
-	ImGui::SetNextWindowPos(ImVec2(100, 100), ImGuiCond_Once);
-	ImGui::SetNextWindowSize(ImVec2(450, 330), ImGuiCond_Once);
+	ImGui::SetNextWindowPos(ImVec2(Scale(100), Scale(100)), ImGuiCond_Once);
+	ImGui::SetNextWindowSize(ImVec2(Scale(450), Scale(330)), ImGuiCond_Once);
 
 	if (!ImGui::Begin("Settings", &mShowSettingsWindow, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize))
 	{
@@ -280,16 +280,30 @@ void UIManager::RenderSettingsWindow()
 		const char* modes[] = { "Phong", "Ray Tracing", "Hybrid" };
 		int currentMode = mGetRenderMode();
 
+		if (!mSupportsDXR)
+		{
+			ImGui::BeginDisabled();
+		}
+
 		if (ImGui::Combo("Render Mode", &currentMode, modes, IM_ARRAYSIZE(modes)))
 		{
 			mSetRenderMode(currentMode);
+		}
+
+		if (!mSupportsDXR)
+		{
+			ImGui::EndDisabled();
+			ImGui::SameLine();
+			ImGui::TextDisabled("(DXR unsupported)");
 		}
 
 		// Tooltips describing the modes
 		if (ImGui::IsItemHovered())
 		{
 			ImGui::BeginTooltip();
-			if (currentMode == 0)
+			if (!mSupportsDXR)
+				ImGui::Text("Ray Tracing requires DXR Tier 1.1+ support on this GPU.");
+			else if (currentMode == 0)
 				ImGui::Text("Phong: Fast rasterization-based rendering with basic lighting.");
 			else if (currentMode == 1)
 				ImGui::Text("Ray Tracing: High-quality rendering using ray tracing techniques.");
@@ -302,6 +316,11 @@ void UIManager::RenderSettingsWindow()
 
 	// -------------------------------------------
 	ImGui::Text("Rendering Quality");
+
+	if (!mSupportsDXR)
+	{
+		ImGui::BeginDisabled();
+	}
 
 	// Shadows
 	if (mGetShadowsEnabled && mSetShadowsEnabled)
@@ -370,6 +389,11 @@ void UIManager::RenderSettingsWindow()
         }
         if (ImGui::IsItemHovered()) ImGui::SetTooltip("How many shadow rays to trace per pixel.\nHigher = Less Noise, Lower FPS.");
     }
+
+	if (!mSupportsDXR)
+	{
+		ImGui::EndDisabled();
+	}
 	// -------------------------------------------
 
 	ImGui::Text("Lighting");
@@ -438,11 +462,23 @@ void UIManager::RenderSettingsWindow()
 		}
 	}
 
+	if (!mSupportsDLSSRR)
+	{
+		ImGui::BeginDisabled();
+	}
+
 	if (ImGui::Combo("DLSS Mode", &uiModeIndex, dlssModes, IM_ARRAYSIZE(dlssModes)))
 	{
 		mCurrentDLSSMode = dlssModeValues[uiModeIndex];
 		if (mSetDLSSModeCallback)
 			mSetDLSSModeCallback(mCurrentDLSSMode);
+	}
+
+	if (!mSupportsDLSSRR)
+	{
+		ImGui::EndDisabled();
+		ImGui::SameLine();
+		ImGui::TextDisabled("(DLSS-RR unsupported)");
 	}
 
 	ImGui::Spacing();
@@ -451,10 +487,10 @@ void UIManager::RenderSettingsWindow()
 
 	// Centered close button
 	float windowWidth = ImGui::GetWindowContentRegionMax().x - ImGui::GetWindowContentRegionMin().x;
-	float buttonWidth = 150.0f;
+	float buttonWidth = Scale(150.0f);
 	ImGui::SetCursorPosX((windowWidth - buttonWidth) * 0.5f + ImGui::GetWindowContentRegionMin().x);
 	
-	if (ImGui::Button("Close", ImVec2(buttonWidth, 50)))
+	if (ImGui::Button("Close", ImVec2(buttonWidth, Scale(50))))
 	{
 		mShowSettingsWindow = false;
 	}
@@ -464,8 +500,8 @@ void UIManager::RenderSettingsWindow()
 
 void UIManager::RenderAboutWindow()
 {
-	ImGui::SetNextWindowPos(ImVec2(100, 100), ImGuiCond_Once);
-	ImGui::SetNextWindowSize(ImVec2(500, 300), ImGuiCond_Once);
+	ImGui::SetNextWindowPos(ImVec2(Scale(100), Scale(100)), ImGuiCond_Once);
+	ImGui::SetNextWindowSize(ImVec2(Scale(500), Scale(300)), ImGuiCond_Once);
 
 	if (!ImGui::Begin("About 3D Scene Viewer", &mShowAboutWindow, ImGuiWindowFlags_NoResize))
 	{
@@ -497,7 +533,7 @@ void UIManager::RenderAboutWindow()
 	
 	ImGui::Spacing();
 	
-	if (ImGui::Button("Close", ImVec2(120, 30)))
+	if (ImGui::Button("Close", ImVec2(Scale(120), Scale(30))))
 	{
 		mShowAboutWindow = false;
 	}
@@ -507,8 +543,8 @@ void UIManager::RenderAboutWindow()
 
 void UIManager::RenderControlsWindow()
 {
-	ImGui::SetNextWindowPos(ImVec2(100, 100), ImGuiCond_Once);
-	ImGui::SetNextWindowSize(ImVec2(500, 450), ImGuiCond_Once);
+	ImGui::SetNextWindowPos(ImVec2(Scale(100), Scale(100)), ImGuiCond_Once);
+	ImGui::SetNextWindowSize(ImVec2(Scale(500), Scale(450)), ImGuiCond_Once);
 
 	if (!ImGui::Begin("Controls", &mShowControlsWindow, ImGuiWindowFlags_NoResize))
 	{
@@ -557,7 +593,7 @@ void UIManager::RenderControlsWindow()
 	
 	ImGui::Spacing();
 	
-	if (ImGui::Button("Close", ImVec2(120, 30)))
+	if (ImGui::Button("Close", ImVec2(Scale(120), Scale(30))))
 	{
 		mShowControlsWindow = false;
 	}
@@ -570,7 +606,7 @@ void UIManager::RenderPerformanceOverlay()
 	if (!mPerformanceMonitor)
 		return;
 
-	const float DISTANCE = 10.0f;
+	const float DISTANCE = Scale(10.0f);
 	ImVec2 windowPos = ImVec2(DISTANCE, DISTANCE);
 	ImVec2 windowPosPivot = ImVec2(0.0f, 0.0f);
 
@@ -639,19 +675,19 @@ void UIManager::RenderLoadingScene()
 {
 	ImVec2 displaySize = ImGui::GetIO().DisplaySize;
 	ImGui::SetNextWindowPos(ImVec2(displaySize.x * 0.5f, displaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-	ImGui::SetNextWindowSize(ImVec2(400, 180), ImGuiCond_Always);
+	ImGui::SetNextWindowSize(ImVec2(Scale(400), Scale(180)), ImGuiCond_Always);
 
 	ImGui::Begin("Loading", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoTitleBar);
 
 	// Title
-	ImGui::SetCursorPos(ImVec2(15.0f, 20.0f));
+	ImGui::SetCursorPos(ImVec2(Scale(15.0f), Scale(20.0f)));
 	ImGui::Text("LOADING SCENE");
 	
-	ImGui::SetCursorPos(ImVec2(15.0f, 45.0f));
+	ImGui::SetCursorPos(ImVec2(Scale(15.0f), Scale(45.0f)));
 	ImGui::Separator();
 	
 	// Scene name
-	ImGui::SetCursorPos(ImVec2(15.0f, 60.0f));
+	ImGui::SetCursorPos(ImVec2(Scale(15.0f), Scale(60.0f)));
 	if (!mLoadingSceneName.empty())
 	{
 		ImGui::TextWrapped("%s", mLoadingSceneName.c_str());
@@ -662,7 +698,7 @@ void UIManager::RenderLoadingScene()
 	}
 	
 	// Loading animation (simple dots)
-	ImGui::SetCursorPos(ImVec2(15.0f, 110.0f));
+	ImGui::SetCursorPos(ImVec2(Scale(15.0f), Scale(110.0f)));
 	static float loadingTime = 0.0f;
 	loadingTime += ImGui::GetIO().DeltaTime;
 	int dots = (int)(loadingTime * 2.0f) % 4;
@@ -672,7 +708,7 @@ void UIManager::RenderLoadingScene()
 	ImGui::Text("%s", loadingText.c_str());
 	
 	// Additional info
-	ImGui::SetCursorPos(ImVec2(15.0f, 135.0f));
+	ImGui::SetCursorPos(ImVec2(Scale(15.0f), Scale(135.0f)));
 	ImGui::TextDisabled("This may take a moment for large scenes");
 
 	ImGui::End();
@@ -682,7 +718,7 @@ void UIManager::RenderMultiSceneSelectionWindow()
 {
 	ImVec2 displaySize = ImGui::GetIO().DisplaySize;
 	ImGui::SetNextWindowPos(ImVec2(displaySize.x * 0.5f, displaySize.y * 0.5f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-	ImGui::SetNextWindowSize(ImVec2(650, 550), ImGuiCond_Appearing);
+	ImGui::SetNextWindowSize(ImVec2(Scale(650), Scale(550)), ImGuiCond_Appearing);
 
 	std::string windowTitle = mIsExtensionMode ? "Add Extension Scene(s)" : "Scene Selection";
 	if (!ImGui::Begin(windowTitle.c_str(), &mShowMultiSceneSelectionWindow, ImGuiWindowFlags_NoCollapse))
@@ -711,7 +747,7 @@ void UIManager::RenderMultiSceneSelectionWindow()
 
 	// Display list of selected files with delete buttons
 	ImGui::Text("Selected Files (%zu):", mSelectedScenePaths.size());
-	ImGui::BeginChild("FileList", ImVec2(0, -160), true, ImGuiWindowFlags_AlwaysVerticalScrollbar);
+	ImGui::BeginChild("FileList", ImVec2(0, Scale(-160)), true, ImGuiWindowFlags_AlwaysVerticalScrollbar);
 	
 	if (mSelectedScenePaths.empty())
 	{
@@ -761,7 +797,7 @@ void UIManager::RenderMultiSceneSelectionWindow()
 			
 			ImGui::SameLine();
 			float cursorX = ImGui::GetCursorPosX();
-			ImGui::SetCursorPosX(ImGui::GetWindowWidth() - 80);
+			ImGui::SetCursorPosX(ImGui::GetWindowWidth() - Scale(80));
 			if (ImGui::SmallButton("Remove"))
 			{
 				toRemove.push_back(static_cast<int>(i));
@@ -833,13 +869,14 @@ void UIManager::RenderMultiSceneSelectionWindow()
 	ImGui::Spacing();
 
 	// Buttons at the bottom
-	float buttonWidth = 140.0f;
-	float gap = 8.0f;
+	float buttonWidth = Scale(140.0f);
+	float buttonHeight = Scale(40.0f);
+	float gap = Scale(8.0f);
 	float totalWidth = buttonWidth * 3 + gap * 2;
 	float startX = (ImGui::GetWindowWidth() - totalWidth) * 0.5f;
 
 	ImGui::SetCursorPosX(startX);
-	if (ImGui::Button("Add Files...", ImVec2(buttonWidth, 40)))
+	if (ImGui::Button("Add Files...", ImVec2(buttonWidth, buttonHeight)))
 	{
 		std::vector<std::string> additionalPaths;
 		if (OpenMultiFileDialog(additionalPaths))
@@ -863,7 +900,7 @@ void UIManager::RenderMultiSceneSelectionWindow()
 		ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.5f);
 	}
 	
-	if (ImGui::Button("Clear All", ImVec2(buttonWidth, 40)) && hasFiles)
+	if (ImGui::Button("Clear All", ImVec2(buttonWidth, buttonHeight)) && hasFiles)
 	{
 		mSelectedScenePaths.clear();
 	}
@@ -881,7 +918,7 @@ void UIManager::RenderMultiSceneSelectionWindow()
 	}
 	
 	std::string actionButtonLabel = mIsExtensionMode ? "Add Selected" : "Load Selected";
-	if (ImGui::Button(actionButtonLabel.c_str(), ImVec2(buttonWidth, 40)) && hasFiles)
+	if (ImGui::Button(actionButtonLabel.c_str(), ImVec2(buttonWidth, buttonHeight)) && hasFiles)
 	{
 		if (mIsExtensionMode)
 		{
@@ -917,7 +954,7 @@ void UIManager::RenderWarningWindow()
 {
 	ImVec2 displaySize = ImGui::GetIO().DisplaySize;
 	ImGui::SetNextWindowPos(ImVec2(displaySize.x * 0.5f, displaySize.y * 0.5f), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-	ImGui::SetNextWindowSize(ImVec2(500, 200), ImGuiCond_Appearing);
+	ImGui::SetNextWindowSize(ImVec2(Scale(500), Scale(200)), ImGuiCond_Appearing);
 
 	if (!ImGui::Begin("Warning", &mShowWarning, ImGuiWindowFlags_NoCollapse))
 	{
@@ -938,11 +975,11 @@ void UIManager::RenderWarningWindow()
 	ImGui::Separator();
 	ImGui::Spacing();
 
-	float buttonWidth = 120.0f;
+	float buttonWidth = Scale(120.0f);
 	float windowWidth = ImGui::GetWindowContentRegionMax().x - ImGui::GetWindowContentRegionMin().x;
 	ImGui::SetCursorPosX((windowWidth - buttonWidth) * 0.5f + ImGui::GetWindowContentRegionMin().x);
 	
-	if (ImGui::Button("OK", ImVec2(buttonWidth, 40)))
+	if (ImGui::Button("OK", ImVec2(buttonWidth, Scale(40))))
 	{
 		mShowWarning = false;
 		mWarningMessage.clear();

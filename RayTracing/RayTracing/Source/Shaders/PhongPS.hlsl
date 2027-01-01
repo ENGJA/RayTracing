@@ -17,24 +17,16 @@ struct PSInput
     bool isFrontFace : SV_IsFrontFace;
 };
 
-// Light struct matching C++ ConstantBufferData::LightData (position,color,dirType)
+// Light struct matching C++ LightData
 struct Light
 {
     float4 position;
     float4 dirType; // .xyz = direction (direction of rays), .w = type flag (1 = directional)
-    //float4 color;    // .xyz = color, .w = intensity
     float4 diffuseColor;
     float4 specularColor;
 };
 
-//cbuffer CBData : register(b0)
-//{
-//    float4x4 vpMatrix : packoffset(c0);
-//    float4 viewPos : packoffset(c4);
-//    int numLights : packoffset(c5.x);
-//    float3 _pad : packoffset(c5.y);
-//    Light lights[25] : packoffset(c6);
-//};
+StructuredBuffer<Light> gLights : register(t5);
 
 cbuffer CBData : register(b0)
 {
@@ -57,8 +49,6 @@ cbuffer CBData : register(b0)
     float nearZ;
     float farZ;
     float2 _pad0;
-    
-    Light lights[25];
 };
 
 
@@ -113,34 +103,33 @@ float4 main(PSInput input) : SV_TARGET
     float3 ambient = ambientStrength * albedo;
     finalColor += ambient;
 
-    int active = min(numLights, 25);
-    for (int i = 0; i < active; ++i)
+    for (int i = 0; i < numLights; ++i)
     {
+        Light light = gLights[i];
         float3 L;
-        bool isDirectional = (lights[i].dirType.w > 0.5f);
+        bool isDirectional = (light.dirType.w > 0.5f);
         float attenuation = 1.0f;
 
         if (isDirectional)
         {
-            L = normalize(-lights[i].dirType.xyz);
+            L = normalize(-light.dirType.xyz);
         }
         else
         {
-            L = normalize(lights[i].position.xyz - input.worldPos);
+            float3 toLight = light.position.xyz - input.worldPos;
+            float dist = length(toLight);
+            L = toLight / max(dist, 1e-4f);
             // Tunable constants (constant, linear, quadratic)
             const float kConst = 1.0f;
             const float kLinear = 0.5f;
             const float kQuadratic = 0.2f;
 
-            float dist = length(lights[i].position.xyz - input.worldPos);
             float denom = kConst + kLinear * dist + kQuadratic * dist * dist;
-            attenuation = 1.0f / max(denom, 1e-4f);
-            // Optional: clamp to avoid extremely bright values
-            attenuation = saturate(attenuation * 1.0f);
+            attenuation = saturate(1.0f / max(denom, 1e-4f));
         }
 
-        float3 diffuseLightCol = lights[i].diffuseColor.xyz * attenuation;
-        float3 specularLightCol = lights[i].specularColor.xyz * attenuation;
+        float3 diffuseLightCol = light.diffuseColor.xyz * attenuation;
+        float3 specularLightCol = light.specularColor.xyz * attenuation;
 
         float NdotL = saturate(dot(N, L));
         float3 diffuse = NdotL * albedo * diffuseLightCol;

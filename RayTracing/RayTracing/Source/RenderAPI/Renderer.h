@@ -1,561 +1,345 @@
 #pragma once
 
+#include "Camera/Camera.h"
 #include "D3D12/Command/D3D12CommandList.h"
 #include "D3D12/Command/D3D12CommandQueue.h"
 #include "D3D12/D3D12Device.h"
 #include "D3D12/D3D12PipelineState.h"
 #include "D3D12/D3D12Resource.h"
-#include "ResourceLoading/UploadHeap.h"
-#include "Camera/Camera.h"
+#include "D3D12/D3D12RootSignature.h"
 #include "DataTypes.h"
-#include "Depth/DepthBuffer.h"
+#include "Descriptors/DescriptorHeap.h"
 #include "DXGI/DXGISwapChain.h"
-#include "ResourceLoading/Model.h"
-#include "ResourceLoading/TextureLoader.h"
-#include "RenderAPI/Descriptors/DescriptorHeap.h"
-#include "RenderAPI/HLSL/HLSLCompiler.h"
-#include "RenderAPI/RT/RayTracingBuilder.h"
-#include "RenderAPI/RT/RayTracingPipeline.h"
-#include <unordered_map>
+#include "HLSL/HLSLCompiler.h"
+#include "RT/RayTracingPipeline.h"
 
-
-#include <streamline/sl.h>
-#include <streamline/sl_dlss.h>
-#include <streamline/sl_dlss_d.h>
-
-struct AlignedConstantBufferData
-{
-	ConstantBufferData data;
-	UINT8 padding[D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT - (sizeof(ConstantBufferData) % D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT)]{}; // Padding to 256-byte alignment
-};
-
-// Forward declaration
-struct ImGuiContext;
+#include "DLSS/StreamlineDLSS.h"
+#include "ImGui/ImGuiLayer.h"
+#include "Scene/GpuScene.h"
+#include "Targets/RenderTargets.h"
 
 /**
- * @brief State of a GPU texture load operation, including async decode future.
+ * @brief Active rendering pipeline mode.
  */
-struct GPUTextureLoadState
-{
-	std::future<DecodedImage> decodeFuture;
-	DecodedImage decodedImage;
-	GPUTexture gpuTexture;
-};
-
-/**
- * @brief GPU resources for a single mesh (vertex/index buffers + material descriptor table).
- */
-struct MeshGpuData
-{
-	D3D12Resource vb; ///< Vertex buffer resource.
-	D3D12_VERTEX_BUFFER_VIEW vbv{}; ///< Vertex buffer view used for IA binding.
-	D3D12Resource ib; ///< Index buffer resource.
-	D3D12_INDEX_BUFFER_VIEW ibv{}; ///< Index buffer view used for IA binding.
-	DescriptorHandle materialTable; ///< Contiguous descriptors for material textures (t0 - t4).
-
-	MeshMaterialData materialData{}; ///< Material data for constant buffer upload.
-
-	DirectX::XMFLOAT3 center; ///< Mesh bounding sphere center in model space.
-	float distanceToCamera = 0.0f; ///< Distance from mesh center to camera (for sorting).
-
-	D3D12Resource blasResult; ///< Bottom-level acceleration structure resource for ray tracing.
-	//UINT blasIndex;
-};
-
-struct DefaultTextures
-{
-	GPUTexture white;
-	//GPUTexture black;
-	GPUTexture normal;
-};
-
 enum class RenderMode
 {
-	ForwardPhong,
-	RayTraced,
-	Hybrid,
+	ForwardPhong, ///< Classic forward rasterization with Blinn-Phong shading.
+	RayTraced,    ///< Full DXR ray tracing (primary rays, RIS shadows, reflections, transmission, decals).
+	Hybrid,       ///< Deferred G-Buffer rasterization followed by DXR lighting and reflections.
 };
 
 /**
- * @brief High level renderer that wires up D3D12 device, swap chain, pipeline, and per-frame resources.
+ * @brief High-level DirectX 12 frame orchestrator coordinating render passes, GPU scene, render targets, DLSS-RR, and ImGui.
  */
 class Renderer
 {
 private:
-	D3D12Device mDevice; ///< Logical D3D12 device wrapper.
-	Microsoft::WRL::ComPtr<IDXGIAdapter3> mAdapter; ///< DXGI adapter for VRAM queries.
-	DXGISwapChain mSwapChain; ///< Swap chain with back buffers.
-	D3D12CommandList mCommandList; ///< Graphics command list and per-frame allocators.
-
-	bool mShadowsEnabled = true;
-	bool mReflectionsEnabled = true;
-	int mMaxReflectionDepth = 1; // Default
-	int mMaxTransmissionDepth = 3;
-
-	DirectX::XMFLOAT3 mSunDirection = { 0.2f, -1.0f, 0.2f };
-	DirectX::XMFLOAT3 mSunColor = { 1.0f, 1.0f, 0.9f }; // Default sun color
-	bool mSunEnabled = true;                            // Default state
-	int mSunIndex = -1;                                 // Track sun's index in mStaticLights
-
-
-	RenderMode mCurrentRenderMode = RenderMode::ForwardPhong;
-
-	// Phong 
-	D3D12Resource mPhongOutputTexture;
-	DescriptorHandle mRtvHandle_PhongOutput;
-	DescriptorHandle mSrvHandle_PhongOutput;
-
-	D3D12PipelineState mPipelineStatePhongOpaqueSingle;
-	D3D12PipelineState mPipelineStatePhongOpaqueDouble;
-	D3D12PipelineState mPipelineStatePhongTransparentSingle;
-	D3D12PipelineState mPipelineStatePhongTransparentDouble;
-	D3D12PipelineState mPipelineStatePhongMaskedSingle;
-	D3D12PipelineState mPipelineStatePhongMaskedDouble;
-	void RenderPhong(const Camera& camera);
-
-
-	// RT
-	RayTracingPipeline mFullRTPipeline;
-	D3D12RootSignature mFullRTGlobalRootSignature;
-	void RenderFullRayTraced(const Camera& camera, size_t cbOffset);
-	DescriptorHandle mUavHandle_GBufferNormal;
-	DescriptorHandle mUavHandle_GBufferMaterial;
-	DescriptorHandle mUavHandle_GBufferEmissive;
-
-	D3D12Resource mRTDepthTexture;
-	DescriptorHandle mUavHandle_RTDepth;
-	UINT mRISCandidates = 8;
-	UINT mPointShadowRays = 1;
-
-
-
-
-	D3D12RootSignature mMeshRootSignature; ///< Root signature for mesh rendering.
-	D3D12RootSignature mComputeRootSignature; ///< Root signature for compute shader passes.
-	D3D12RootSignature mRtGlobalRootSignature; ///< Global root signature for ray tracing.
-
-
-	D3D12PipelineState mPipelineStateOpaqueSingle; ///< Pipeline state and root signature for opaque single-sided objects.
-	D3D12PipelineState mPipelineStateMaskedSingle; ///< Pipeline state and root signature for masked single-sided objects.
-	D3D12PipelineState mPipelineStateTransparentSingle; ///< Pipeline state and root signature for transparent objects.
-
-	D3D12PipelineState mPipelineStateOpaqueDouble; ///< Pipeline state and root signature for opaque double-sided objects.
-	D3D12PipelineState mPipelineStateMaskedDouble; ///< Pipeline state and root signature for masked double-sided objects.
-	D3D12PipelineState mPipelineStateTransparentDouble;
-
-	D3D12PipelineState mPipelineStateCompute; ///< Pipeline state for compute shader passes.
-
-	UINT mWidth = 0; ///< Back buffer width.
-	UINT mHeight = 0; ///< Back buffer height.
-
-	DepthBuffer mDepthBuffer; ///< Depth-stencil buffer and view. (DLSS resolution)
-	DepthBuffer mNativeDepthBuffer; ///< Depth-stencil buffer and view. (Native resolution for Phong)
-
-
-	D3D12_VIEWPORT mViewport{}; ///< Viewport for rendering.
-	D3D12_RECT mScissorRect{}; ///< Scissor rectangle.
-
-	ConstantBufferData mConstantBufferData{}; ///< CPU-side constant buffer data (view-projection matrix).
-	D3D12Resource mConstantBuffer; ///< GPU upload heap constant buffer.
-
-	DescriptorHeap mSrvHeap; ///< Global shader-visible SRV heap for textures.
-	TextureLoader mTextureLoader; ///< CPU/GPU texture loading helper.
-	UploadHeap mUploadHeap; ///< Shared linear upload heap for staging data.
-
-	std::unordered_map<std::string, GPUTextureLoadState> mTextureCache; ///< Cache of loaded GPU textures by path.
-
-	DefaultTextures mDefaultTextures; ///< Default white/black/normal textures.
-	std::vector<std::unique_ptr<Model>> mModels; ///< Loaded models.
-	std::vector<MeshGpuData> mOpaqueSingleSidedMeshes; ///< Flattened array of opaque single-sided mesh GPU data for rendering.
-	std::vector<MeshGpuData> mMaskedSingleSidedMeshes; ///< Flattened array of masked single-sided mesh GPU data for rendering.
-	std::vector<MeshGpuData> mTransparentSingleSidedMeshes; ///< Flattened array of transparent mesh GPU data for rendering.
-
-	std::vector<MeshGpuData> mOpaqueDoubleSidedMeshes; ///< Flattened array of opaque double-sided mesh GPU data for rendering.
-	std::vector<MeshGpuData> mMaskedDoubleSidedMeshes; ///< Flattened array of masked double-sided mesh GPU data for rendering.
-	std::vector<MeshGpuData> mTransparentDoubleSidedMeshes;
-
-	std::vector<LightData> mStaticLights; ///< Static lights loaded from models.
-
-	RayTracingBuilder mRayTracingBuilder; ///< Ray tracing acceleration structure builder.
-	D3D12Resource mUnifiedBLAS;
-	D3D12Resource mTLAS;	///< Top-level acceleration structure result.
-	D3D12Resource mTLAS_Scratch;	///< Top-level acceleration structure scratch buffer. May be used during updating, when objects move.
-	D3D12Resource mInstanceDescBuffer;	///< Instance descriptions buffer for TLAS. TBH I don't know if it should be kept around after build.
-	UINT GetTotalMeshCount() const
-	{
-		return static_cast<UINT>(
-			mOpaqueSingleSidedMeshes.size() + mOpaqueDoubleSidedMeshes.size() +
-			mMaskedSingleSidedMeshes.size() + mMaskedDoubleSidedMeshes.size() +
-			mTransparentSingleSidedMeshes.size() + mTransparentDoubleSidedMeshes.size()
-			);
-	}
-
-	// ===========================================
-	// G-buffer resources for deferred rendering
-
-	D3D12Resource mGBufferAlbedo;    ///< G-buffer render target for albedo (RGBA8).
-	D3D12Resource mGBufferNormal;    ///< G-buffer render target for normals (RGBA16F).
-	D3D12Resource mGBufferMaterial;  ///< G-buffer render target for material properties (RGBA8).
-	D3D12Resource mGBufferEmission;  ///< G-buffer render target for emission (RGBA16F).
-
-	DescriptorHeap mRtvHeap; ///< RTV heap for G-buffer render targets.
-
-	D3D12PipelineState mComputeState;; ///< Pipeline state for compute shader passes.
-	//D3D12RootSignature mComputeRootSignature; ///< Root signature for compute shader passes.
-
-	D3D12Resource mCompositeOutputTexture; ///< Output texture for compute shader passes.
-
-	//D3D12Resource mDirectLightingTexture; ///< Intermediate texture for direct lighting results.
-
-	D3D12Resource mGlobalLightBuffer; ///< Structured buffer for global lights.
-
-	//D3D12Resource mOutDiffuseTex;
-	//D3D12Resource mOutSpecularTex;
-
-
-	// --- Descriptor Indices (Saved during initialization) ---
-	DescriptorHandle mRtvHandle_GBufferAlbedo;
-	DescriptorHandle mRtvHandle_GBufferNormal;
-	DescriptorHandle mRtvHandle_GBufferMaterial;
-	DescriptorHandle mRtvHandle_GBufferEmissive;
-	DescriptorHandle mRtvHandle_GBufferVelocity;
-
-	DescriptorHandle mSrvHandle_GBufferAlbedo;
-	DescriptorHandle mSrvHandle_GBufferNormal;
-	DescriptorHandle mSrvHandle_GBufferMaterial;
-	DescriptorHandle mSrvHandle_GBufferEmissive;
-	DescriptorHandle mSrvHandle_GBufferVelocity;
-	DescriptorHandle mSrvHandle_Depth;
-
-	DescriptorHandle mUavHandle_CompositeOutput;
-	DescriptorHandle mRtvHandle_CompositeOutput;
-	DescriptorHandle mSrvHandle_CompositeOutput;
-
-	DescriptorHandle mSrvHandle_LightBuffer;  // For the StructuredBuffer<Light>
-	//int mSrvSlot_LightBuffer = -1;  // For the StructuredBuffer<Light>
-
-
-	void InitializeGBufferResources();
-	void InitializeCompositeResources();
-	void CreateLightBuffer();
-
-	// ===========================================
-
-	// ===========================================
-	// Ray tracing pipeline for reflections
-
-	RayTracingPipeline mReflectionsPipeline;
-
-	//DescriptorHandle mUavHandle_Diffuse;
-	//DescriptorHandle mUavHandle_Specular;
-	//DescriptorHandle mSrvHandle_Diffuse;
-	//DescriptorHandle mSrvHandle_Specular;
-
-	D3D12RootSignature mCompositeRootSignature;
-	D3D12PipelineState mPipelineStateComposite;
-
-	void InitializeReflectionResources();
-
-	// ===========================================
-
-	// ===========================================
-	// DLSS Integration
-	D3D12Resource mDLSSOutputTexture;
-	DescriptorHandle mUavHandle_DlssOutput;
-	DescriptorHandle mSrvHandle_DlssOutput;
-	DescriptorHandle mRtvHandle_DlssOutput;
-	//int mUavSlot_DlssOutput = -1;
-	//int mSrvSlot_DlssOutput = -1;
-
-	DirectX::XMMATRIX mPrevViewMatrix;
-	DirectX::XMMATRIX mPrevProjMatrix;
-	sl::DLSSMode mDLSSMode = sl::DLSSMode::eMaxQuality;
-
-	sl::Feature* mDLSS_FeatureHandle = nullptr;
-	sl::DLSSOptions mDLSS_Options{};
-	sl::DLSSDOptions mDLSSD_Options{};
-	sl::Constants mDLSS_Constants{};
-
-	D3D12Resource mGBufferVelocity;    ///< G-buffer render target for motion vectors (RG16F).
-
-	sl::ViewportHandle mSlViewport = { 0 };
-	uint32_t mRenderWidth = 0;
-	uint32_t mRenderHeight = 0;
-
-	DirectX::XMFLOAT2 mJitter = { 0.0f, 0.0f };
-	DirectX::XMFLOAT2 mJitterPixels = { 0.0f, 0.0f };
-
-	bool mDLSSRREnabled = false;
-	bool mStreamlineInitialized = false;
-
-	D3D12Resource mOutAlbedoSpecularTex; ///< Intermediate texture for Albedo + Specular input to DLSS.
-	DescriptorHandle mUavHandle_AlbedoSpecular;
-	DescriptorHandle mSrvHandle_AlbedoSpecular;
-
-	D3D12Resource mOutAlbedoTex; ///< Intermediate texture for Albedo input to DLSS.
-	DescriptorHandle mUavHandle_Albedo;
-	DescriptorHandle mSrvHandle_Albedo;
-
-
-	void InitializeDLSSRR();
-	void UpdateCameraJitter();
-	void EvaluateDLSSRR(const DirectX::XMMATRIX& view, const DirectX::XMMATRIX& proj, const DirectX::XMMATRIX& invView, const DirectX::XMMATRIX& invProj, const DirectX::XMFLOAT3& cameraPos, const DirectX::XMFLOAT3& cameraForward, float nearZ, float farZ, float fovY, float aspectRatio);
-	void CleanupStreamline();
-
-	void AllocateHandles();
-	void InitializeDepthBuffer();
-	void InitializeRayTracingPipelines();
-	void BuildRayTracingAccelerationStructures();
-
-	void ToneMap(D3D12_GPU_DESCRIPTOR_HANDLE srcSrvHandle, ID3D12Resource* srcResource);
-public:
-	void SetDLSSMode(sl::DLSSMode mode);
-	sl::DLSSMode GetDLSSMode() const { return mDLSSMode; }
-
-	// ===========================================
-	// Tonemapping resources
-	D3D12RootSignature mTonemapRootSignature;
-	D3D12PipelineState mPipelineStateTonemap;
-	D3D12Resource mTonemapOutputTexture;
-	DescriptorHandle mUavHandle_TonemapOutput;
-	//int mUavSlot_TonemapOutput = -1;
-	void InitializeTonemapPipeline();
-	void InitializeTonemapResources();
-
-	HLSLCompiler mShaderCompiler; ///< HLSL shader compiler instance.
-
-	bool mSceneLoaded = false; ///< Whether a scene is currently loaded.
-	unsigned int mFrameCount = 0;
-
-	// timing
-	LARGE_INTEGER mPrevCounter{};
-	double mSecondsPerCount = 0.0;
-
-
-	void InitializeRootSignatures();
-	// ImGui resources
-	ImGuiContext* mImGuiContext = nullptr;
-	DescriptorHeap mImGuiSrvHeap;
-	HWND mHwnd = nullptr;
-
-	D3D12CommandQueue mCommandQueue; ///< Command queue and fence synchronization (destroyed last).
+	// Core D3D12 objects (declared first so they are destroyed last)
+	D3D12Device mDevice;							///< Logical DXR-capable D3D12 device.
+	GpuCapabilities mCapabilities{};				///< Hardware and driver feature support flags.
+	Microsoft::WRL::ComPtr<IDXGIAdapter3> mAdapter; ///< Selected DXGI adapter (also exposed for VRAM monitoring).
+	D3D12CommandQueue mCommandQueue;				///< Direct command queue and per-frame fence synchronization.
+	DXGISwapChain mSwapChain;						///< Presentation swap chain and back buffers.
+	D3D12CommandList mCommandList;					///< Graphics command list with per-frame command allocators.
+
+	DescriptorHeap mSrvHeap;		///< Global shader-visible CBV/SRV/UAV descriptor heap.
+	DescriptorHeap mRtvHeap;		///< Non-shader-visible RTV heap for G-Buffer and Phong render targets.
+	UploadHeap mUploadHeap;			///< Shared linear upload heap for geometry and texture staging.
+	HLSLCompiler mShaderCompiler;	///< DXC shader compiler wrapper.
+
+	// Subsystems
+	RenderTargets mTargets;  ///< Resolution-dependent framebuffers and descriptor handles.
+	GpuScene mScene;         ///< Loaded models, GPU meshes, textures, lights, and DXR acceleration structures.
+	StreamlineDLSS mDLSS;    ///< NVIDIA Streamline & DLSS Ray Reconstruction manager.
+	ImGuiLayer mImGui;       ///< Dear ImGui context and DX12/Win32 rendering layer.
+
+	// Root signatures
+	D3D12RootSignature mMeshRootSignature;			///< Graphics root signature for Phong and Hybrid G-Buffer passes.
+	D3D12RootSignature mTonemapRootSignature;		///< Compute root signature for ToneMapCS.
+	D3D12RootSignature mRtGlobalRootSignature;		///< Global DXR root signature for Hybrid DeferredRT.
+	D3D12RootSignature mFullRTGlobalRootSignature;	///< Global DXR root signature for FullRT.
+
+	// Hybrid G-Buffer PSOs
+	D3D12PipelineState mPipelineStateOpaqueSingle; ///< Deferred G-Buffer PSO for opaque single-sided geometry.
+	D3D12PipelineState mPipelineStateOpaqueDouble; ///< Deferred G-Buffer PSO for opaque double-sided geometry.
+	D3D12PipelineState mPipelineStateMaskedSingle; ///< Deferred G-Buffer PSO for alpha-tested single-sided geometry.
+	D3D12PipelineState mPipelineStateMaskedDouble; ///< Deferred G-Buffer PSO for alpha-tested double-sided geometry.
+
+	// Forward Phong PSOs
+	D3D12PipelineState mPipelineStatePhongOpaqueSingle;      ///< Forward Phong PSO for opaque single-sided geometry.
+	D3D12PipelineState mPipelineStatePhongOpaqueDouble;      ///< Forward Phong PSO for opaque double-sided geometry.
+	D3D12PipelineState mPipelineStatePhongMaskedSingle;      ///< Forward Phong PSO for alpha-tested single-sided geometry.
+	D3D12PipelineState mPipelineStatePhongMaskedDouble;      ///< Forward Phong PSO for alpha-tested double-sided geometry.
+	D3D12PipelineState mPipelineStatePhongTransparentSingle; ///< Forward Phong PSO for transparent single-sided geometry.
+	D3D12PipelineState mPipelineStatePhongTransparentDouble; ///< Forward Phong PSO for transparent double-sided geometry.
+
+	D3D12PipelineState mPipelineStateTonemap; ///< Compute PSO for HDR-to-LDR tonemapping.
+
+	// DXR Pipelines
+	RayTracingPipeline mReflectionsPipeline; ///< DXR pipeline running DeferredRT.hlsl (Hybrid mode).
+	RayTracingPipeline mFullRTPipeline;      ///< DXR pipeline running FullRT.hlsl (RayTraced mode).
+
+	// Per-frame constant buffer & viewport state
+	ConstantBufferData mConstantBufferData{}; ///< CPU-side staging copy of per-frame shader constants.
+	D3D12Resource mConstantBuffer;            ///< Ring-buffered upload-heap constant buffer (1 aligned slice per frame in flight).
+
+	UINT mWidth = 0;            ///< Native display / swap chain width in pixels.
+	UINT mHeight = 0;           ///< Native display / swap chain height in pixels.
+	UINT mRenderWidth = 0;      ///< Internal render width in pixels (may be lower than @ref mWidth when DLSS is active).
+	UINT mRenderHeight = 0;     ///< Internal render height in pixels.
+	D3D12_VIEWPORT mViewport{}; ///< Full-resolution viewport for Forward Phong rendering.
+	D3D12_RECT mScissorRect{};  ///< Full-resolution scissor rectangle.
+	UINT mFrameCount = 0;       ///< Total rendered frames counter (used for RNG seeding and Halton jitter).
+
+	// Rendering settings
+	RenderMode mCurrentRenderMode = RenderMode::ForwardPhong; ///< Active render pipeline mode.
+	bool mShadowsEnabled = true;                              ///< Enables/disables RT shadow rays.
+	bool mReflectionsEnabled = true;                          ///< Enables/disables RT glossy reflections.
+	int mMaxReflectionDepth = 1;                              ///< Maximum recursive reflection bounce depth.
+	int mMaxTransmissionDepth = 3;                            ///< Maximum recursive refraction/transparency depth.
+	UINT mRISCandidates = 8;                                  ///< Number of RIS light candidates sampled per shadow ray.
+	UINT mPointShadowRays = 1;                                ///< Number of RIS point-light shadow rays per pixel.
 
 	/**
-	 * @brief Initializes or re-initializes the graphics pipeline state and root signature.
+	 * @brief Creates the mesh graphics root signature and tonemap compute root signature.
+	 */
+	void InitializeRootSignatures();
+
+	/**
+	 * @brief Compiles raster shaders and creates all Hybrid G-Buffer and Forward Phong PSOs.
 	 */
 	void InitializePipelineState();
 
 	/**
-	 * @brief Initializes the texture loader with required D3D12 resources.
+	 * @brief Compiles tonemap compute shader and creates the tonemapping compute PSO.
 	 */
-	void InitializeTextureLoader();
+	void InitializeTonemapPipeline();
 
 	/**
-	* @brief Builds GPU resources for all loaded meshes in all models.
-	*/
-	void BuildMeshGpuData();
-
-
-	/**
-	* @brief Collects static lights from all models into a single array for efficient access.
-	*/
-	void CollectStaticLights();
-
-	void UploadLightsToGPU();
-
-	/**
-	* @brief Creates a shader resource view for a texture resource.
-	* @param resource Texture resource.
-	* @param format Texture format.
-	* @param handle CPU descriptor handle where to create the SRV.
-	* @param mipLevels Number of mip levels in the texture.
-	*/
-	void CreateTextureView(ID3D12Resource* resource, DXGI_FORMAT format, D3D12_CPU_DESCRIPTOR_HANDLE handle, UINT mipLevels);
-
-	/**
-	* @brief Dispatches asynchronous texture decoding tasks for all textures used in loaded models.
-	*/
-	void DispatchTextureDecoding();
-
-	/**
-	* @brief Uploads GPU resources for all meshes in all models.
-	* @param executeBatch Function to execute the command queue when needed.
-	*/
-	void UploadMeshes(const std::function<void()>& executeBatch, DirectX::ResourceUploadBatch& ddsBatch);
-
-	/**
-	* @brief Uploads GPU resources for a single mesh.
-	* @param mesh Mesh to upload.
-	* @param directory Directory of the model owning the mesh (for texture paths).
-	* @param executeBatch Function to execute the command queue when needed.
-	*/
-	void UploadSingleMesh(const Mesh& mesh, const std::string& directory, const std::function<void()>& executeBatch, DirectX::ResourceUploadBatch& ddsBatch);
-
-	/**
-	 * @brief Creates material texture descriptors for a mesh.
-	 * @param directory Directory of the model owning the mesh (for texture paths).
-	 * @param mesh Mesh whose material to create.
-	 * @param dst CPU descriptor handle where to write the material SRV descriptors.
-	 * @param executeBatch Function to execute the command queue when needed.
+	 * @brief Compiles shaders for deffered and full ray tracing, builds DXR state objects, and rebuilds SBTs if a scene is loaded.
 	 */
-	void CreateMaterial(const Mesh& mesh, const std::string& directory, MeshGpuData& gpuData, const std::function<void()>& executeBatch, DirectX::ResourceUploadBatch& ddsBatch);
+	void InitializeRayTracingPipelines();
 
 	/**
-	 * @brief Draws a single mesh (binds its buffers and material).
-	 * @param mesh Mesh GPU data to draw.
+	 * @brief Rebuilds Shader Binding Tables for both DXR pipelines from the active scene's mesh buckets.
+	 */
+	void RebuildPipelineSBTs();
+
+	/**
+	 * @brief Syncs light constants, waits for the frame slot fence, and uploads @ref mConstantBufferData to the GPU ring buffer.
+	 * @param backBufferIndex Current swap chain back buffer index selecting the ring-buffer slice.
+	 * @param outCbOffset Receives the byte offset of the uploaded slice inside @ref mConstantBuffer.
+	 * @return true on success; false if mapping @ref mConstantBuffer failed (e.g. device removed).
+	 */
+	bool UploadFrameConstants(UINT backBufferIndex, size_t& outCbOffset);
+
+	/**
+	 * @brief Binds vertex/index buffers, material texture table, and material constants, then issues an indexed draw call.
+	 * @param mesh GPU mesh to draw.
 	 */
 	void DrawMesh(const MeshGpuData& mesh);
 
 	/**
-	 * @brief Sorts transparent meshes back-to-front based on camera position.
-	 * @param cameraPos Camera world position.
+	 * @brief Executes the Forward Phong rasterization pass into @ref RenderTargets::phongOutput.
+	 * @param camera Active scene camera.
 	 */
-	void SortTransparentMeshes(const DirectX::XMFLOAT3& cameraPos);
+	void RenderPhong(const Camera& camera);
 
 	/**
-	 * @brief Initializes default dummy textures (white, normal).
+	 * @brief Executes the Hybrid pass: G-Buffer rasterization followed by DeferredRT ray tracing.
+	 * @param cbOffset Byte offset into @ref mConstantBuffer for the current frame.
 	 */
-	void InitializeDummyTextures();
+	void RenderHybrid(size_t cbOffset);
 
 	/**
-	 * @brief Initializes ray tracing acceleration structures.
+	 * @brief Executes the FullRT ray tracing pass writing radiance and G-Buffer guides in a single DXR dispatch.
+	 * @param cbOffset Byte offset into @ref mConstantBuffer for the current frame.
 	 */
-	void InitializeRayTracing();
+	void RenderFullRayTraced(size_t cbOffset);
 
-	void SetAllResourcesNames();
+	/**
+	 * @brief Runs the ToneMapCS compute shader on @p srcSrvHandle into @ref RenderTargets::tonemapOutput and returns @p srcResource to COMMON.
+	 * @param srcSrvHandle GPU descriptor handle of the HDR input texture (Phong, Composite, or DLSS output).
+	 * @param srcResource Underlying HDR input resource to transition back to COMMON after tonemapping.
+	 */
+	void ToneMap(D3D12_GPU_DESCRIPTOR_HANDLE srcSrvHandle, ID3D12Resource* srcResource);
 
-	void RenderHybrid(const Camera& camera, size_t cbOffset);
+	/**
+	 * @brief Copies @ref RenderTargets::tonemapOutput to the current swap chain back buffer and leaves it in RENDER_TARGET state for ImGui.
+	 */
+	void CopyTonemapToSwapChain();
 
 public:
 	/**
-	 * @brief Creates device/swap chain and initializes resources.
-	 * @param hwnd Window handle.
-	 * @param width Client width.
-	 * @param height Client height.
+	 * @brief Initializes Streamline, D3D12 device/swap chain, heaps, pipelines, render targets, scene subsystem, and ImGui.
+	 * @param hwnd Native Win32 window handle.
+	 * @param width Initial client area width in pixels.
+	 * @param height Initial client area height in pixels.
 	 */
 	void Initialize(HWND hwnd, UINT width, UINT height);
 
 	/**
-	 * @brief Destructor ensures proper cleanup of GPU resources.
+	 * @brief Flushes the GPU and shuts down ImGui, scene resources, and Streamline in safe dependency order.
 	 */
 	~Renderer();
 
 	/**
-	 * @brief Handles window resize by recreating swap chain buffers and depth buffer.
-	 * @param width New client width.
-	 * @param height New client height.
+	 * @brief Recreates swap chain buffers, DLSS viewport, render targets, and viewport/scissor rects for a new window size.
+	 * @param width New client width in pixels.
+	 * @param height New client height in pixels.
 	 */
 	void OnResize(UINT width, UINT height);
 
 	/**
-	 * @brief Records and submits commands for one frame and presents.
-	 * @param viewProj View-projection matrix provided from external source (CameraManager).
-	 * @param cameraPos Camera world position.
-	 * @param cameraForward Camera forward direction.
+	 * @brief Records and submits a full frame (active render mode, optional DLSS-RR, tonemapping, ImGui overlay) and presents it.
+	 * @param camera Active camera providing view/projection matrices and clipping planes.
 	 */
 	void Update(const Camera& camera);
 
-	void CopyTonemapToSwapChain();
-
 	/**
-	 * @brief Loads a scene from an already-loaded Model (for async loading).
-	 * @param model Unique pointer to a Model loaded on background thread.
-	 * @return true if scene uploaded successfully, false otherwise.
+	 * @brief Loads a single CPU model as the active scene.
+	 * @param model Model loaded on a background thread.
+	 * @return true if uploaded successfully; false otherwise.
 	 */
 	bool LoadSceneFromModel(std::unique_ptr<Model> model);
 
 	/**
-	 * @brief Loads multiple scenes from already-loaded Models.
-	 * Handles memory limits by loading as many models as fit.
-	 * @param models Vector of unique pointers to Models loaded on background thread.
-	 * @return true if at least one scene uploaded successfully, false otherwise.
+	 * @brief Replaces the active scene with one or more CPU models and resets DLSS history.
+	 * @param models Vector of models loaded on a background thread.
+	 * @return true if at least one mesh was uploaded successfully; false otherwise.
 	 */
 	bool LoadMultipleScenes(std::vector<std::unique_ptr<Model>> models);
 
 	/**
-	 * @brief Adds multiple extension scenes to the currently loaded scene.
-	 * Does not unload existing models, only adds new ones.
-	 * @param models Vector of unique pointers to Models loaded on background thread.
-	 * @return true if at least one scene uploaded successfully, false otherwise.
+	 * @brief Appends extension models to the active scene without re-uploading existing meshes and resets DLSS history.
+	 * @param models Extension models loaded on a background thread.
+	 * @return true if added successfully; false if rolled back on error.
 	 */
 	bool AddExtensionScenes(std::vector<std::unique_ptr<Model>> models);
 
 	/**
-	 * @brief Unloads the currently loaded scene and frees GPU resources.
+	 * @brief Unloads the active scene, reclaims scene SRV descriptors, clears light constants, and resets DLSS history.
 	 */
 	void UnloadScene();
 
-	/**
-	 * @brief Checks if a scene is currently loaded.
-	 * @return true if scene is loaded, false otherwise.
-	 */
-	bool HasScene() const { return !mModels.empty(); }
+	/** @brief Returns true if any model is currently loaded. */
+	bool HasScene() const { return mScene.HasModels(); }
+
+	/** @brief Returns the number of currently loaded models. */
+	size_t GetLoadedModelsCount() const { return mScene.GetLoadedModelsCount(); }
+
+	/** @brief Begins a new ImGui frame (delegates to @ref ImGuiLayer::BeginFrame). */
+	void BeginImGuiFrame() { mImGui.BeginFrame(); }
 
 	/**
-	 * @brief Gets the number of loaded models.
-	 * @return Number of models currently loaded.
+	 * @brief Updates UI scaling on window DPI change.
+	 * @param newDpiScale New DPI scale factor (1.0f = 96 DPI).
 	 */
-	size_t GetLoadedModelsCount() const { return mModels.size(); }
+	void OnDpiChanged(float newDpiScale) { mImGui.OnDpiChanged(newDpiScale); }
 
-	/**
-	 * @brief Initializes ImGui for DirectX 12 rendering.
-	 */
-	void InitializeImGui(HWND hwnd);
+	/** @brief Returns the current UI DPI scale factor. */
+	float GetDpiScale() const { return mImGui.GetDpiScale(); }
 
-	/**
-	 * @brief Cleans up ImGui resources.
-	 */
-	void ShutdownImGui();
-
-	/**
-	 * @brief Begins a new ImGui frame.
-	 */
-	void BeginImGuiFrame();
-
-	/**
-	 * @brief Renders ImGui draw data.
-	 */
-	void RenderImGui();
-
-	/**
-	 * @brief Get the DXGI adapter used by the renderer.
-	 * @return Pointer to IDXGIAdapter3, or nullptr if not available.
-	 */
+	/** @brief Returns the active DXGI adapter (used by PerformanceMonitor for VRAM queries). */
 	IDXGIAdapter3* GetAdapter() const { return mAdapter.Get(); }
 
+	/** @brief Returns queried GPU feature support flags (DXR, DLSS-RR). */
+	const GpuCapabilities& GetCapabilities() const { return mCapabilities; }
 
-	void InitializeStreamline();
+	/**
+	 * @brief Changes the DLSS-RR quality mode and resizes internal render targets accordingly.
+	 * @param mode Desired DLSS quality preset (or sl::DLSSMode::eOff).
+	 */
+	void SetDLSSMode(sl::DLSSMode mode);
 
+	/** @brief Returns the active DLSS-RR quality mode. */
+	sl::DLSSMode GetDLSSMode() const { return mDLSS.GetMode(); }
 
-	void SetRenderMode(RenderMode mode) { mCurrentRenderMode = mode; }
+	/**
+	 * @brief Switches the active rendering mode and resets DLSS temporal history if changed.
+	 * @param mode Target render mode.
+	 */
+	void SetRenderMode(RenderMode mode);
+
+	/** @brief Returns the active rendering mode. */
 	RenderMode GetRenderMode() const { return mCurrentRenderMode; }
 
+	/** @brief Enables or disables ray-traced shadows. */
 	void SetShadowsEnabled(bool enabled) { mShadowsEnabled = enabled; }
+
+	/** @brief Returns whether ray-traced shadows are enabled. */
 	bool GetShadowsEnabled() const { return mShadowsEnabled; }
+
+	/** @brief Enables or disables ray-traced glossy reflections. */
 	void SetReflectionsEnabled(bool enabled) { mReflectionsEnabled = enabled; }
+
+	/** @brief Returns whether ray-traced glossy reflections are enabled. */
 	bool GetReflectionsEnabled() const { return mReflectionsEnabled; }
-	void SetMaxReflectionDepth(UINT depth) { mMaxReflectionDepth = std::clamp(depth, 1u, Config::cMaxReflectionDepth); }
-	UINT GetMaxReflectionDepth() const { return mMaxReflectionDepth; }
-	void SetMaxTransmissionDepth(UINT depth) { mMaxTransmissionDepth = std::clamp(depth, 0u, Config::cMaxTransmitionDepth); }
-	UINT GetMaxTransmissionDepth() const { return mMaxTransmissionDepth; }
 
+	/**
+	 * @brief Sets maximum recursive reflection bounce depth (clamped to [1, Config::cMaxReflectionDepth]).
+	 * @param depth Desired maximum reflection depth.
+	 */
+	void SetMaxReflectionDepth(UINT depth) { mMaxReflectionDepth = static_cast<int>(std::clamp(depth, 1u, Config::cMaxReflectionDepth)); }
 
-	void SetSunColor(float r, float g, float b);
-	DirectX::XMFLOAT3 GetSunColor() const { return mSunColor; }
+	/** @brief Returns the current maximum reflection bounce depth. */
+	UINT GetMaxReflectionDepth() const { return static_cast<UINT>(mMaxReflectionDepth); }
 
-	void SetSunEnabled(bool enabled);
-	bool GetSunEnabled() const { return mSunEnabled; }
+	/**
+	 * @brief Sets maximum recursive transmission/transparency depth (clamped to [0, Config::cMaxTransmitionDepth]).
+	 * @param depth Desired maximum transmission depth.
+	 */
+	void SetMaxTransmissionDepth(UINT depth) { mMaxTransmissionDepth = static_cast<int>(std::clamp(depth, 0u, Config::cMaxTransmitionDepth)); }
 
-	void SetSunDirection(float x, float y, float z);
-	DirectX::XMFLOAT3 GetSunDirection() const { return mSunDirection; }
+	/** @brief Returns the current maximum transmission/transparency depth. */
+	UINT GetMaxTransmissionDepth() const { return static_cast<UINT>(mMaxTransmissionDepth); }
 
+	/**
+	 * @brief Sets the number of RIS light candidates evaluated per point-light shadow pass (clamped to [0, Config::cMaxRISCandidates]).
+	 * @param n Candidate count.
+	 */
 	void SetRISCandidates(UINT n) { mRISCandidates = std::clamp(n, 0u, Config::cMaxRISCandidates); }
+
+	/** @brief Returns the current number of RIS light candidates. */
 	UINT GetRISCandidates() const { return mRISCandidates; }
 
-	// Helper for UI slider range
-	UINT GetNumPointLights() const { return mConstantBufferData.numPointLights; }
-
+	/**
+	 * @brief Sets the number of RIS point-light shadow rays traced per pixel (clamped to [0, Config::cMaxPointShadowRays]).
+	 * @param n Shadow ray count.
+	 */
 	void SetShadowRays(UINT n) { mPointShadowRays = std::clamp(n, 0u, Config::cMaxPointShadowRays); }
-	UINT GetShadowRays() const { return mPointShadowRays; }
-};
 
+	/** @brief Returns the current number of RIS point-light shadow rays per pixel. */
+	UINT GetShadowRays() const { return mPointShadowRays; }
+
+	/**
+	 * @brief Sets the directional sun light RGB color.
+	 * @param r Red channel intensity.
+	 * @param g Green channel intensity.
+	 * @param b Blue channel intensity.
+	 */
+	void SetSunColor(float r, float g, float b) { mScene.SetSunColor(r, g, b); }
+
+	/** @brief Returns the configured directional sun light RGB color. */
+	DirectX::XMFLOAT3 GetSunColor() const { return mScene.GetSunColor(); }
+
+	/** @brief Enables or disables the directional sun light. */
+	void SetSunEnabled(bool enabled) { mScene.SetSunEnabled(enabled); }
+
+	/** @brief Returns whether the directional sun light is enabled. */
+	bool GetSunEnabled() const { return mScene.GetSunEnabled(); }
+
+	/**
+	 * @brief Sets and normalizes the directional sun ray direction.
+	 * @param x Direction X component.
+	 * @param y Direction Y component.
+	 * @param z Direction Z component.
+	 */
+	void SetSunDirection(float x, float y, float z) { mScene.SetSunDirection(x, y, z); }
+
+	/** @brief Returns the normalized directional sun ray direction. */
+	DirectX::XMFLOAT3 GetSunDirection() const { return mScene.GetSunDirection(); }
+
+	/** @brief Returns the number of point lights in the active scene (used for UI slider bounds). */
+	UINT GetNumPointLights() const { return mScene.GetNumPointLights(); }
+};

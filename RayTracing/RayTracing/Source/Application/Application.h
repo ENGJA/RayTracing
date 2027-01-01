@@ -96,5 +96,10 @@ public:
 	 * @brief Called on window resize.
 	 */
 	void OnResize(int width, int height);
+
+	/**
+	 * @brief Called when the window DPI changes (e.g., moved between monitors).
+	 */
+	void OnDpiChanged(float newDpiScale);
 };
 

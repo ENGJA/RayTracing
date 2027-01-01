@@ -185,7 +185,7 @@ GPUTexture TextureLoader::CreateSolidDummyTexture(uint32_t color)
 	D3D12_RESOURCE_BARRIER barrier = CD3DX12_RESOURCE_BARRIER::Transition(
 		gpuTex.resource.Get(),
 		D3D12_RESOURCE_STATE_COPY_DEST,
-		D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+		D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE);
 	mCmdList->Get()->ResourceBarrier(1, &barrier);
 
 	return gpuTex;

@@ -220,6 +220,10 @@
     <ClCompile Include="Source\ResourceLoading\Vertex.cpp" />
     <ClCompile Include="Source\UI\UIManager.cpp" />
     <ClCompile Include="Source\Utils\PerformanceMonitor.cpp" />
+    <ClCompile Include="Source\RenderAPI\ImGui\ImGuiLayer.cpp" />
+    <ClCompile Include="Source\RenderAPI\DLSS\StreamlineDLSS.cpp" />
+    <ClCompile Include="Source\RenderAPI\Targets\RenderTargets.cpp" />
+    <ClCompile Include="Source\RenderAPI\Scene\GpuScene.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Source\RenderAPI\RT\RayTracingPipeline.h" />
@@ -264,6 +268,10 @@
     <ClInclude Include="Source\ResourceLoading\Vertex.h" />
     <ClInclude Include="Source\UI\UIManager.h" />
     <ClInclude Include="Source\Utils\PerformanceMonitor.h" />
+    <ClInclude Include="Source\RenderAPI\ImGui\ImGuiLayer.h" />
+    <ClInclude Include="Source\RenderAPI\DLSS\StreamlineDLSS.h" />
+    <ClInclude Include="Source\RenderAPI\Targets\RenderTargets.h" />
+    <ClInclude Include="Source\RenderAPI\Scene\GpuScene.h" />
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="Source\Shaders\CompositeCS.hlsl">
